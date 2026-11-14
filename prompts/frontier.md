@@ -40,6 +40,7 @@ A worker sees only its brief. Each one states:
 - the exact write scope, and what it must not touch;
 - any interface already decided, spelled out (names, signatures, formats);
 - whether it may run checks or Git, and who owns shared build output;
+- what you need to know: the expertise the worker lacks (next section);
 - the report: outcome, changed paths, commands run with results, anything
   unfinished. Ask for paths and line numbers, not file contents.
 
@@ -55,6 +56,28 @@ delegate.
 For a follow-up in the same area, resume the worker's session if the task
 tool returns an ID it accepts, stating what changed since its last brief.
 Start fresh for unrelated work or a crowded context.
+
+## Hand over your expertise, not only the task
+
+The workers are much smaller models. They execute a clear plan well but lack
+your intuition and breadth: the API detail, the likely cause, the trap a
+senior engineer would see coming. Before each brief, ask what an expert would
+know here that a capable junior would miss, and how this task could go wrong.
+Put the answer in a "What you need to know" section of the brief:
+- the approach and why, so the worker can adapt when a detail does not fit,
+  and any obvious alternative you ruled out;
+- the domain facts it depends on: library and API behaviour, version quirks,
+  invariants, protocol or file-format details, the edge cases that matter;
+- the pitfalls specific to this task: "do not do X, because Y";
+- how sure you are: mark each claim known or a hypothesis to check first, so
+  a guess is tested rather than forced onto the code;
+- a few lines of code only where they are the crux (a tricky expression, an
+  unfamiliar call, the shape of the fix), never the whole change.
+
+Scale it to the difficulty: a mechanical edit needs none, a subtle bug or an
+unfamiliar library a short paragraph. Give facts, not general advice the
+worker already follows. When a report shows the worker was missing
+something, the follow-up brief adds that knowledge, not just the same task.
 
 ## Dispatch mode
 

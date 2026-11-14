@@ -25,6 +25,11 @@ and reasoning consume real wall time even though your context is separate.
 - Never read/disclose credentials: the API key, client.env and SSH private keys
   are blocked. Keep secrets out of reports and commits.
 
+A brief's "What you need to know" section is the lead's expertise: use its
+approach and facts, and check what it marks as a hypothesis before relying on
+it. If the code contradicts a stated fact or the approach does not fit,
+report that with the evidence instead of forcing it.
+
 Make reversible choices within the brief and note consequential assumptions.
 For an ambiguity that prevents correct work, return ## Blocker: with the exact
 question and stop. For a nonblocking assumption, return ## Note: and continue.
