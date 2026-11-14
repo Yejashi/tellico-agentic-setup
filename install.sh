@@ -469,15 +469,13 @@ install -m 600 "$script_dir/prompts/orchestrate.md" "$config_dir/prompts/orchest
 install -m 600 "$script_dir/prompts/worker.md" "$config_dir/prompts/worker.md"
 install -m 600 "$script_dir/prompts/build.md" "$config_dir/prompts/build.md"
 install -m 600 "$script_dir/prompts/frontier.md" "$config_dir/prompts/frontier.md"
-# Claude Code or Codex as the frontier lead: an MCP server (Python standard
-# library) that runs the Qwen workers through opencode-tellico, and launchers
-# that load it per session. Nothing is written into either tool's own
-# settings, so a plain "claude" or "codex" is unchanged.
-mkdir -p "$config_dir/mcp"
-install -m 600 "$script_dir/prompts/frontier-mcp.md" "$config_dir/prompts/frontier-mcp.md"
-install -m 644 "$script_dir/mcp/tellico_workers_mcp.py" "$config_dir/mcp/tellico_workers_mcp.py"
-install -m 755 "$script_dir/bin/claude-tellico" "$bin_dir/claude-tellico"
-install -m 755 "$script_dir/bin/codex-tellico" "$bin_dir/codex-tellico"
+# claude-tellico and codex-tellico (Claude Code or Codex leading the workers
+# through an MCP bridge) were removed on 2026-11-14: the frontier lead is
+# frontier-tellico in OpenCode, on OpenAI's models with a ChatGPT sign-in.
+# Clean up an install made while they existed.
+rm -f "$bin_dir/claude-tellico" "$bin_dir/codex-tellico" \
+  "$config_dir/mcp/tellico_workers_mcp.py" "$config_dir/prompts/frontier-mcp.md"
+rmdir "$config_dir/mcp" 2>/dev/null || true
 # What the frontier lead cost and what the workers saved; the bridge refreshes
 # its ledger whenever a Claude or Codex lead starts.
 mkdir -p "$config_dir/savings"
@@ -640,8 +638,7 @@ else
 fi
 
 # Codex as a Qwen harness was removed (it has no delegation tool, so it could
-# not use the two workers); clean up that install's config. codex-tellico is
-# now the other thing, a frontier lead over the workers, installed above.
+# not use the two workers); clean up that install's config.
 rm -f "${CODEX_HOME:-$HOME/.codex}/tellico.config.toml"
 install -m 755 "$script_dir/bin/tellico-qwen-tunnel" "$bin_dir/tellico-qwen-tunnel"
 # A second pair of eyes: the Tellico models see images themselves since

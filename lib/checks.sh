@@ -936,8 +936,6 @@ prompts/orchestrate.md
 prompts/worker.md
 prompts/build.md
 prompts/frontier.md
-prompts/frontier-mcp.md
-mcp/tellico_workers_mcp.py
 savings/tellico_savings.py
 plugins/secret-guard/index.js
 plugins/secret-guard/package.json
@@ -968,8 +966,6 @@ plugins/tui-v2/subagents/package.json'
 
 # Commands installed into the PATH directory rather than the config directory.
 TELLICO_INSTALLED_COMMANDS='opencode-tellico
-claude-tellico
-codex-tellico
 tellico-savings
 pi-tellico
 crush-tellico

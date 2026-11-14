@@ -11,14 +11,14 @@ usage() {
 usage: tellico-savings [WINDOW] [--json] [--html PATH] [--reference P/M]
        tellico-savings dashboard [WINDOW]
 
-What the frontier lead (claude-tellico, codex-tellico, frontier-tellico) cost,
+What the frontier lead (frontier-tellico) cost,
 what the same work would have cost on the frontier model alone, and the
 difference the Qwen workers made. WINDOW is 24h, 7d, 30d (the default) or all.
 
 "dashboard" writes an HTML page to ~/.local/state/tellico-qwen/savings.html
 and opens it. Each run also brings the ledger beside it up to date, so the
-history outlives Claude Code's and Codex's own transcripts; claude-tellico
-and codex-tellico refresh it whenever a session starts.
+history outlives the tools' own records; opencode-tellico refreshes it in the
+background on launch, at most every ten minutes.
 
 Prices are list prices from models.dev. On a Claude or ChatGPT plan, read the
 dollars as plan usage. The frontier-only figure is an estimate -- the workers'

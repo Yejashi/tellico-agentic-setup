@@ -53,7 +53,7 @@ CATALOG_URL = "https://models.dev/api.json"
 CONFIG_DIR = env_path("XDG_CONFIG_HOME", HOME / ".config") / "tellico-qwen"
 PUSHED = env_path("TELLICO_SAVINGS_PUSHED", STATE_DIR / "savings-pushed.json")
 PUSH_BATCH = 1000
-DEFAULT_REFERENCE = "anthropic/claude-sonnet-5-5"
+DEFAULT_REFERENCE = "openai/gpt-6.1-terra"
 
 # Used when models.dev is unreachable and nothing is cached. USD per million
 # tokens, from models.dev on 2026-11-14.
@@ -73,7 +73,10 @@ LOCAL_LEAD_AGENT = re.compile(r"^(build|orchestrate)-tellico-[01]$")
 SESSION_ID = re.compile(r"\bses_[A-Za-z0-9]{12,}\b")
 BRIDGE_TOOL = "tellico_run"
 BRIDGE_SERVER = "tellico-workers"
-LEAD_PROMPT = "# Tellico frontier mode"  # First line of prompts/frontier-mcp.md.
+# claude-tellico and codex-tellico (removed 2026-11-14) led from Claude Code
+# and Codex through an MCP bridge; their sessions are still recognised, so
+# history recorded before the switch keeps counting.
+LEAD_PROMPT = "# Tellico frontier mode"  # First line of their lead prompt.
 
 
 def mentions(value, needle):
@@ -336,10 +339,24 @@ def build_records(since_ms, prices, reference):
                         "cost": round(prices.cost(usage, priced_at), 6), "minutes": round(minutes, 2)}
 
     leads = scan_claude(since_ms) + scan_codex(since_ms)
+    parents = {w[1] for w in workers.values() if w[1]}
     for row in rows:
         agent, model = row[2] or "", model_ref(row[3])
         hosted = model and not model.startswith("tellico-")
-        if agent == "frontier-tellico" or (agent == "build" and hosted):
+        # OpenCode 2.2.5 leaves session_v2.agent empty for a session that
+        # opened on the default agent (opencode-tellico --frontier), while
+        # each assistant message still names it, so the messages decide too.
+        # A hosted "build" session (t3code's frontier instance) counts only
+        # if it dispatched a Tellico worker, so ordinary OpenCode use on the
+        # same provider is never mistaken for a frontier lead.
+        said = set()
+        for data in messages.get(row[0], []):
+            try:
+                said.add(json.loads(data).get("agent"))
+            except ValueError:
+                pass
+        if hosted and (agent == "frontier-tellico" or "frontier-tellico" in said
+                       or (agent in ("build", "") and row[0] in parents)):
             days = {}
             for data in messages.get(row[0], []):
                 try:

@@ -749,9 +749,9 @@
       }
     },
     "frontier-tellico": {
-      "description": "Frontier-model lead (Sonnet unless the launcher names another). Plans, briefs the two Qwen workers, checks their work and integrates it; does not edit files itself. Needs that provider's API key in OpenCode.",
+      "description": "Frontier-model lead: GPT-6.1 Terra at high reasoning effort unless the launcher names another. Plans, briefs the two Qwen workers, checks their work and integrates it; does not edit files itself. Sign in to OpenAI in OpenCode (a ChatGPT plan works).",
       "mode": "primary",
-      "model": "anthropic/claude-sonnet-5-5",
+      "model": "openai/gpt-6.1-terra",
       "prompt": "{file:./prompts/frontier.md}",
       "steps": 200,
       "permission": {
@@ -822,7 +822,6 @@
       "description": "General implementation, investigation, testing, or review worker pinned to Qwen on tellico-compute0. Use for one bounded unit with explicit file ownership.",
       "mode": "subagent",
       "model": "tellico-0-worker/qwen3.8-27b-gsq-iq3s",
-      "variant": "xhigh",
       "temperature": 0.5,
       "top_p": 0.95,
       "prompt": "{file:./prompts/worker.md}",
@@ -837,7 +836,6 @@
       "description": "General implementation, investigation, testing, or review worker pinned to Qwen on tellico-compute1. Use for one bounded unit with explicit file ownership.",
       "mode": "subagent",
       "model": "tellico-1-worker/qwen3.8-27b-gsq-iq3s",
-      "variant": "xhigh",
       "temperature": 0.5,
       "top_p": 0.95,
       "prompt": "{file:./prompts/worker.md}",

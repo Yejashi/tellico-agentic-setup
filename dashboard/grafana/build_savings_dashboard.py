@@ -78,7 +78,7 @@ stat("Worker tokens", (6, 4, 6, 3), "SUM(CASE WHEN %s THEN %s END)" % (WORKER, T
 stat("Worker tasks", (12, 4, 6, 3), "COUNT(DISTINCT CASE WHEN %s THEN key END)" % WORKER, unit="none", decimals=0)
 stat("All-local sessions, at reference prices", (18, 4, 6, 3), "SUM(CASE WHEN kind = 'local' THEN cost END)",
      description="build-tellico and orchestrate-tellico sessions with no frontier model, priced at the "
-                 "reference model (Sonnet unless tellico-savings --reference says otherwise).")
+                 "reference model (GPT-6.1 Terra unless tellico-savings --reference says otherwise).")
 
 add("timeseries", "Per day: actual frontier spend vs. frontier only", (0, 7, 24, 9),
     "SELECT ts AS time, SUM(CASE WHEN %s THEN cost ELSE 0 END) AS \"Actual frontier spend\", "

@@ -14,6 +14,7 @@ worker_think=${TELLICO_WORKER_THINK:-xhigh}
 solo=${TELLICO_SOLO:-1}
 frontier=${TELLICO_FRONTIER:-0}
 frontier_model=${TELLICO_FRONTIER_MODEL:-}
+frontier_effort=${TELLICO_FRONTIER_EFFORT:-high}
 steps=${TELLICO_STEPS:-}
 websearch=${TELLICO_WEBSEARCH:-tavily}
 connection=${TELLICO_CONNECTION:-}
@@ -47,14 +48,14 @@ agents are always defined, so "tab" switches between them mid-session;
 switch for build-tellico, is still accepted.
 
 --frontier opens on frontier-tellico: a lead on a hosted frontier model
-(anthropic/claude-sonnet-5-5 unless --frontier-model or TELLICO_FRONTIER_MODEL
-names another) that plans, briefs the two Qwen workers, checks their work and
-integrates it, but edits nothing itself, so the metered model spends its
-tokens on judgment and the local workers do the reading and editing. It is
-always defined, so "tab" reaches it in any session. It needs that provider's
-key in OpenCode, from "opencode auth login" or ANTHROPIC_API_KEY. Its context
-is held to the workers' 128k so that compaction, which runs on Qwen, fits.
-For a Claude subscription use claude-tellico instead.
+(openai/gpt-6.1-terra at high reasoning effort, unless --frontier-model,
+TELLICO_FRONTIER_MODEL or TELLICO_FRONTIER_EFFORT say otherwise) that plans,
+briefs the two Qwen workers, checks their work and integrates it, but edits
+nothing itself, so the metered model spends its tokens on judgment and the
+local workers do the reading and editing. It is always defined, so "tab"
+reaches it in any session. Sign in once with "opencode auth login", OpenAI,
+ChatGPT: a ChatGPT plan works here. Its context is held to the workers' 128k
+so that compaction, which runs on Qwen, fits.
 
 With no number, the lead node is derived from this device, so that several
 users do not all lead on node 0 and compete for one server's prompt cache.
@@ -85,7 +86,7 @@ examples:
   opencode-tellico 0
   opencode-tellico 0 --orchestrate
   opencode-tellico --frontier
-  opencode-tellico --frontier-model anthropic/claude-opus-5-5
+  opencode-tellico --frontier-model openai/gpt-6.1-sol
   opencode-tellico 1 --think low
   opencode-tellico 1 --orchestrate --think off
   opencode-tellico 0 --no-magic-context
@@ -118,9 +119,16 @@ environment:
                    for a long unattended session, which otherwise
                    stops and waits for input at the limit.
   TELLICO_FRONTIER Set to 1 to open on frontier-tellico, as --frontier does.
+  TELLICO_SAVINGS_AUTO
+                   Set to 0 to stop refreshing tellico-savings' ledger (and
+                   pushing it to the gateway host) in the background on launch.
   TELLICO_FRONTIER_MODEL
                    provider/model for the frontier lead, as --frontier-model.
-                   Unset, anthropic/claude-sonnet-5-5.
+                   Unset, openai/gpt-6.1-terra.
+  TELLICO_FRONTIER_EFFORT
+                   The frontier lead's reasoning effort: none, low, medium,
+                   high (the default), xhigh or max. ctrl+t or t3code's
+                   picker still change it per session.
   TELLICO_LEAD_NODE
                    Force the lead node to 0 or 1 instead of deriving it from
                    this device.
@@ -289,7 +297,7 @@ esac
 
 # Spliced into JSON below, so only the characters a provider/model id uses.
 # Unset, the model config/opencode.json gives frontier-tellico applies.
-frontier_default=anthropic/claude-sonnet-5-5
+frontier_default=openai/gpt-6.1-terra
 case ${frontier_model:-$frontier_default} in
   /* | */ | *[!A-Za-z0-9._:@/-]*)
     echo "opencode-tellico: --frontier-model must be provider/model, got '$frontier_model'" >&2
@@ -302,6 +310,13 @@ case ${frontier_model:-$frontier_default} in
     ;;
 esac
 frontier_effective=${frontier_model:-$frontier_default}
+case $frontier_effort in
+  none|minimal|low|medium|high|xhigh|max) ;;
+  *)
+    echo "opencode-tellico: TELLICO_FRONTIER_EFFORT must be none, low, medium, high, xhigh or max, got '$frontier_effort'" >&2
+    exit 2
+    ;;
+esac
 
 # Whether OpenCode can authenticate to a provider: its PROVIDER_API_KEY
 # variable (the name OpenCode's catalogue uses for the common providers:
@@ -315,7 +330,23 @@ tellico_has_credential() {
   tellico_key_var=$(printf '%s_API_KEY' "$1" | tr 'a-z-' 'A-Z_')
   eval "tellico_key_value=\${${tellico_key_var}:-}"
   [ -n "$tellico_key_value" ] && return 0
-  grep -qs "\"$1\"" "${XDG_DATA_HOME:-${HOME:-}/.local/share}/opencode/auth.json"
+  tellico_data="${XDG_DATA_HOME:-${HOME:-}/.local/share}/opencode"
+  grep -qs "\"$1\"" "$tellico_data/auth.json" && return 0
+  # OpenCode 2.2.5 keeps "opencode auth login" sign-ins in its database
+  # (table credential, one row per provider) rather than auth.json: a
+  # ChatGPT sign-in is integration_id "openai". Read-only, and only whether a
+  # row exists -- never the value.
+  [ -r "$tellico_data/opencode.db" ] && command -v python3 >/dev/null 2>&1 &&
+    python3 -I - "$tellico_data/opencode.db" "$1" <<'TELLICO_PY' 2>/dev/null
+import sqlite3, sys
+try:
+    db = sqlite3.connect("file:%s?mode=ro" % sys.argv[1], uri=True, timeout=2)
+    row = db.execute("SELECT 1 FROM credential WHERE integration_id = ? AND COALESCE(active, 1) != 0 LIMIT 1",
+                     (sys.argv[2],)).fetchone()
+except sqlite3.Error:
+    row = None
+sys.exit(0 if row else 1)
+TELLICO_PY
 }
 frontier_provider=${frontier_effective%%/*}
 frontier_model_id=${frontier_effective#*/}
@@ -698,10 +729,12 @@ tellico_think_body() {
 }
 # OpenCode 2 only (OpenCode 1 takes the agent variants above). The leads'
 # providers carry --think when it is given. The workers' providers always
-# carry the workers' level, because a session OpenCode 2 opens directly on a
-# worker agent -- which is what the Claude/Codex bridge does with "run
-# --agent" -- does not apply that agent's variant; a session variant still
-# wins over this, so the agent variant agrees with it.
+# carry the workers' level, and this is the only place it is set on 2.2.5:
+# a per-launch agent variant is dropped there, and an installed one would
+# outrank this and pin every dispatched worker to it whatever --think says,
+# which is why config/opencode.json gives the workers none. Measured
+# 2026-11-14 with a stand-in lead dispatching a worker: default xhigh,
+# --think low and TELLICO_WORKER_THINK=low both reached the worker as low.
 lead_think_body=
 worker_think_body=
 if [ "${opencode_major:-1}" -ge 2 ]; then
@@ -747,7 +780,7 @@ fi
 # for: a provider block alone makes OpenCode list that provider's whole
 # catalogue in every model picker (measured on 2.2.5), key or no key. The
 # model named with --frontier-model or TELLICO_FRONTIER_MODEL is always capped.
-frontier_caps=${TELLICO_FRONTIER_CAP-anthropic/claude-sonnet-5-5 anthropic/claude-opus-5-5 openai/gpt-6.1-sol openai/gpt-6.1-terra}
+frontier_caps=${TELLICO_FRONTIER_CAP-openai/gpt-6.1-terra openai/gpt-6.1-sol}
 frontier_cap_entries=
 for tellico_entry in $frontier_effective $frontier_caps; do
   # Spliced into JSON, so the same check as --frontier-model; bad entries
@@ -770,7 +803,17 @@ for tellico_provider in $(printf '%s\n' "$frontier_cap_entries" | sed -n 's#/.*#
   tellico_models=
   for tellico_entry in $frontier_cap_entries; do
     [ "${tellico_entry%%/*}" = "$tellico_provider" ] || continue
-    tellico_models="${tellico_models}\"${tellico_entry#*/}\":{\"limit\":{\"context\":131072,\"input\":131072,\"output\":32768}},"
+    tellico_fields="\"limit\":{\"context\":131072,\"input\":131072,\"output\":32768}"
+    # OpenAI's models also get the lead's reasoning effort as a model-level
+    # default. The frontier-tellico agent's variant already sets it, but
+    # t3code runs its own per-launch "build" agent, whose variant 2.2.5
+    # drops, and sends the picker's model with no variant: without this its
+    # requests carry no effort at all (measured 2026-11-14). A variant picked
+    # in a session (ctrl+t, t3code's picker) still wins over it.
+    if [ "$tellico_provider" = openai ]; then
+      tellico_fields="${tellico_fields},\"options\":{\"reasoningEffort\":\"${frontier_effort}\"}"
+    fi
+    tellico_models="${tellico_models}\"${tellico_entry#*/}\":{${tellico_fields}},"
   done
   provider_config="${provider_config}\"${tellico_provider}\":{\"models\":{${tellico_models%,}}},"
 done
@@ -822,6 +865,23 @@ runtime_config="{\"model\":\"${session_model}\",\"small_model\":\"${quiet_model}
 # $standalone_flag, $background_env and $websearch_env are each one word or
 # empty, so all three must stay unquoted.
 # shellcheck disable=SC2086
+# tellico-savings' ledger: refreshed (and this device's rows pushed to the
+# gateway host's Grafana) in the background on launch, at most every ten
+# minutes, so frontier sessions are recorded without anyone running it. It is
+# detached, niced and silent, and nothing here waits for it; a session started
+# now is picked up by the next refresh. TELLICO_SAVINGS_AUTO=0 turns it off.
+savings_script="$config_dir/savings/tellico_savings.py"
+savings_ledger="${XDG_STATE_HOME:-${HOME:-}/.local/state}/tellico-qwen/savings-ledger.json"
+case ${TELLICO_SAVINGS_AUTO:-1} in
+  0|false|no|off) ;;
+  *)
+    if [ -r "$savings_script" ] && command -v python3 >/dev/null 2>&1 &&
+      { [ ! -e "$savings_ledger" ] || [ -n "$(find "$savings_ledger" -mmin +10 2>/dev/null)" ]; }; then
+      (nice -n 10 python3 -I "$savings_script" --update-only </dev/null >/dev/null 2>&1 &) || true
+    fi
+    ;;
+esac
+
 run_model=$model
 if [ "$frontier" = 1 ]; then
   run_model=$frontier_effective
@@ -831,8 +891,7 @@ if [ "$frontier" = 1 ]; then
     echo "opencode-tellico: no ${frontier_provider} credential found for the frontier lead." >&2
     echo "Run \"opencode auth login\" or set the provider's API key variable." >&2
     case $frontier_provider in
-      anthropic) echo 'A Claude subscription works only in Claude Code: use claude-tellico.' >&2 ;;
-      openai) echo 'A ChatGPT plan can sign in there, or use codex-tellico.' >&2 ;;
+      openai) echo 'Choose OpenAI there; a ChatGPT plan can sign in.' >&2 ;;
     esac
   fi
 fi
@@ -842,9 +901,10 @@ if [ "${1:-}" = run ]; then
   background_env=OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=false
   # --model outranks the agent's own model, so it is left off when the run
   # names an agent or a model itself. Otherwise "run --agent
-  # tellico-worker-1", which is how the Claude/Codex bridge starts a worker,
-  # would run on the lead's provider: no X-Tellico-Role: worker header for
-  # the gateway's lead-first admission, and no worker thinking level.
+  # tellico-worker-1" (a worker run by hand, as the Claude/Codex bridge did
+  # until 2026-11-14) would run on the lead's provider: no X-Tellico-Role:
+  # worker header for the gateway's lead-first admission, and no worker
+  # thinking level.
   #
   # A run opened on a worker gets that worker's own provider and the
   # workers' level as the session variant, "provider/model#variant": on

@@ -83,6 +83,19 @@ class Fixture:
         db.execute("insert into session_message values (?,?,?,?,?)", ("m1", "ses_frontierlead0001", "assistant", NOW, json.dumps({
             "time": {"created": NOW}, "model": {"id": "claude-sonnet-5-5", "providerID": "anthropic"},
             "tokens": {"input": 300, "output": 100, "reasoning": 0, "cache": {"read": 1000, "write": 0}}})))
+        # OpenCode 2.2.5 leaves session_v2.agent empty for a session opened on
+        # the default agent (opencode-tellico --frontier); its messages name it.
+        terra = json.dumps({"id": "gpt-6.1-terra", "providerID": "openai"})
+        db.execute(q, ("ses_nullagentlead001", None, None, terra, NOW, NOW, 1000, 100, 0, 0, 0))
+        db.execute(q, ("ses_workernull000001", "ses_nullagentlead001", "tellico-worker-1", qwen, NOW, NOW, 2000, 0, 0, 0, 0))
+        db.execute("insert into session_message values (?,?,?,?,?)", ("m2", "ses_nullagentlead001", "assistant", NOW, json.dumps({
+            "time": {"created": NOW}, "agent": "frontier-tellico", "model": {"id": "gpt-6.1-terra", "providerID": "openai"},
+            "tokens": {"input": 1000, "output": 100, "reasoning": 0, "cache": {"read": 0, "write": 0}}})))
+        # Ordinary OpenCode on the same provider, no Tellico worker: not a lead.
+        db.execute(q, ("ses_plainbuild000001", None, "build", terra, NOW, NOW, 9_000_000, 9_000_000, 0, 0, 0))
+        db.execute("insert into session_message values (?,?,?,?,?)", ("m3", "ses_plainbuild000001", "assistant", NOW, json.dumps({
+            "time": {"created": NOW}, "agent": "build", "model": {"id": "gpt-6.1-terra", "providerID": "openai"},
+            "tokens": {"input": 9_000_000, "output": 9_000_000, "reasoning": 0, "cache": {"read": 0, "write": 0}}})))
         db.commit()
         db.close()
         prices = os.path.join(d, "prices.json")
@@ -107,13 +120,15 @@ class SavingsTest(unittest.TestCase):
         f = Fixture(self)
         s = json.loads(f.run("30d", "--json", "--no-fetch"))
         # Claude: 1000*2 + 10000*0.1 + 2000*2.5 + 500*10 = 13000 per million.
-        # Codex: (25000-20000)*1 + 20000*0.05 + 300*5 = 7500. OpenCode: 1700.
-        self.assertAlmostEqual(s["actual"], 0.0222, places=6)
-        # Workers at their lead's prices: 3200 (Sonnet) + 6000 (Terra) + 6000 (Sonnet).
-        self.assertAlmostEqual(s["saved"], 0.0152, places=6)
-        self.assertAlmostEqual(s["frontier_only"], 0.0374, places=6)
-        self.assertEqual(s["lead_sessions"], 3)
-        self.assertEqual(s["worker_tasks"], 3)  # The loose worker is not a saving.
+        # Codex: (25000-20000)*1 + 20000*0.05 + 300*5 = 7500. OpenCode: 1700,
+        # and the agent-less Terra lead 1000*1 + 100*5 = 1500.
+        self.assertAlmostEqual(s["actual"], 0.0237, places=6)
+        # Workers at their lead's prices: 3200 (Sonnet) + 6000 (Terra) +
+        # 6000 (Sonnet) + 2000 (Terra).
+        self.assertAlmostEqual(s["saved"], 0.0172, places=6)
+        self.assertAlmostEqual(s["frontier_only"], 0.0409, places=6)
+        self.assertEqual(s["lead_sessions"], 4)  # Not the plain OpenAI session.
+        self.assertEqual(s["worker_tasks"], 4)  # The loose worker is not a saving.
         self.assertGreater(s["local_value"], 0)
         self.assertEqual(s["unpriced"], [])
 
@@ -122,8 +137,8 @@ class SavingsTest(unittest.TestCase):
         f.run("--update-only", "--no-fetch")
         os.remove(os.path.join(f.claude, "proj", "lead.jsonl"))
         s = json.loads(f.run("30d", "--json", "--no-fetch"))
-        self.assertAlmostEqual(s["actual"], 0.0222, places=6)
-        self.assertEqual(s["lead_sessions"], 3)
+        self.assertAlmostEqual(s["actual"], 0.0237, places=6)
+        self.assertEqual(s["lead_sessions"], 4)
 
     def test_text_report_and_dashboard(self):
         f = Fixture(self)
@@ -187,7 +202,7 @@ class PushTest(unittest.TestCase):
         self.assertEqual({r[0] for r in rows}, {"alice"})
         self.assertEqual({r[1] for r in rows}, {"laptop"})
         leads = [r for r in rows if r[2] == "lead"]
-        self.assertAlmostEqual(sum(r[5] for r in leads), 0.0222, places=6)
+        self.assertAlmostEqual(sum(r[5] for r in leads), 0.0237, places=6)
         with open(self.usage_db, "rb") as handle:
             raw = handle.read()
         self.assertNotIn(b"ses_", raw)  # Session ids arrive hashed.

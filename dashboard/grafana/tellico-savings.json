@@ -471,7 +471,7 @@
    "id": 8,
    "type": "stat",
    "title": "All-local sessions, at reference prices",
-   "description": "build-tellico and orchestrate-tellico sessions with no frontier model, priced at the reference model (Sonnet unless tellico-savings --reference says otherwise).",
+   "description": "build-tellico and orchestrate-tellico sessions with no frontier model, priced at the reference model (GPT-6.1 Terra unless tellico-savings --reference says otherwise).",
    "gridPos": {
     "x": 18,
     "y": 4,

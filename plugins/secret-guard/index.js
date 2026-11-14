@@ -39,13 +39,15 @@ const ENV_SECRET_RE = /(^|\/)\.env(\.[A-Za-z0-9_-]+)?$/;
 // API key. .pub is public by definition and stays readable.
 const SSH_PRIVATE_RE = /(^|\/)\.ssh\/(id_[A-Za-z0-9_-]+|[A-Za-z0-9_.-]+_(rsa|dsa|ecdsa|ed25519))$/;
 
-// OpenCode's own credential store ($XDG_DATA_HOME/opencode/auth.json), where
-// "opencode auth login" keeps the hosted provider key a --frontier lead uses.
-const OPENCODE_AUTH_RE = /(^|\/)opencode\/auth\.json$/;
+// OpenCode's own credential stores, where "opencode auth login" keeps the
+// hosted provider credential a --frontier lead uses (a ChatGPT sign-in's
+// tokens): auth.json, and since 2.x its database ($XDG_DATA_HOME/opencode/
+// opencode.db, table credential), with SQLite's -wal/-shm beside it.
+const OPENCODE_AUTH_RE = /(^|\/)opencode\/(auth\.json|opencode\.db(-wal|-shm|-journal)?)$/;
 
 // A command only reads a file if it hands it to something that prints bytes.
 const READ_UTIL_RE =
-  /(^|[|&;(\s])(cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|ag|awk|sed|sort|uniq|cut|nl|tr|xxd|od|strings|base64|cp|tee|dd|install|scp)([\s]|$)/;
+  /(^|[|&;(\s])(cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|ag|awk|sed|sort|uniq|cut|nl|tr|xxd|od|strings|base64|cp|tee|dd|install|scp|sqlite3)([\s]|$)/;
 const PY_OPEN_RE = /python[0-9.]*\s+-c|open\s*\(|readFileSync|read_text/;
 
 function expandHome(path) {

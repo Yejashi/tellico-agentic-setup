@@ -1,8 +1,19 @@
 # A frontier lead over local workers
 
-Why `frontier-tellico` and `claude-tellico` are shaped the way they are: what
-others have measured when a hosted frontier model directs cheaper or local
-models, what was measured here, and what is still open. Researched 2026-11-14.
+Why `frontier-tellico` is shaped the way it is: what others have measured
+when a hosted frontier model directs cheaper or local models, what was
+measured here, and what is still open. Researched 2026-11-14.
+
+**Decision, 2026-11-14:** the lead is `frontier-tellico` in OpenCode, on
+OpenAI's GPT-6.1 Terra (Sol the alternative) at high reasoning effort,
+through a ChatGPT sign-in. Two launchers built first, `claude-tellico` and
+`codex-tellico`, ran Claude Code or Codex as the lead and reached the
+workers through an MCP bridge; they worked (measurements below) but were
+removed. Inside a tool call the workers were invisible -- Codex shows only
+"Working", Claude Code one progress line -- and nothing configured for
+OpenCode (Magic Context for the workers aside) applied to the lead. Claude
+models were dropped because Anthropic allows a subscription only in Claude
+Code itself, while OpenAI allows a ChatGPT plan in OpenCode.
 
 ## What others found
 
@@ -49,9 +60,10 @@ models, what was measured here, and what is still open. Researched 2026-11-14.
 
 ## How that shaped this repository
 
-- **The lead cannot edit.** Both routes take the editing tools away from the
-  frontier model. This is the one enforcement the evidence asks for.
-  `claude-tellico --allow-edits` relaxes it.
+- **The lead cannot edit.** `frontier-tellico` denies `edit`, and
+  `plugins/frontier-guard` enforces it again at execution time, because
+  t3code's full-access session rules would otherwise override the deny. This
+  is the one enforcement the evidence asks for.
 - **Only the two workers can be dispatched.** The OpenCode task permission
   denies `*`, so no fallback agent can do the work on the frontier model.
 - **Briefs are contracts.** Both prompts require the same brief contents:
@@ -59,14 +71,13 @@ models, what was measured here, and what is still open. Researched 2026-11-14.
   interfaces, check/Git ownership, and report format.
 - **A report is a claim.** The lead checks the diff and the acceptance
   command itself. If a report is missing, it resumes the worker's session
-  rather than redoing the work. The Claude bridge only treats text after the
-  worker's last tool call as its report.
+  rather than redoing the work.
 - **Overhead stays local.** Titles, compaction and the Magic Context
   historian run on Qwen. That is also why the frontier window is held to 128k.
 
 ## Measured here
 
-- 2026-11-14, `claude-tellico -p` (Sonnet 5.5, subscription), small task in a
+- 2026-11-14, `claude-tellico -p` (since removed; Sonnet 5.5, subscription), small task in a
   scratch repo: fix `mean()`, add `median()`, add tests.
   - The run took 5 lead turns and 22 s.
   - It dispatched one worker, which needed 4 tool calls and 11 s.
@@ -96,9 +107,8 @@ models, what was measured here, and what is still open. Researched 2026-11-14.
 
   Until then, the savings are expected, not measured.
 - **Hermes.** `delegation.provider` takes one value, so children land on one
-  node. Its lead could be Claude on an API key, or OpenAI on a ChatGPT plan
-  through Hermes' Codex provider. A `hermes-tellico --frontier` overlay
-  with `model.provider: anthropic` is possible but not built.
+  node. Its lead could be OpenAI on a ChatGPT plan through Hermes' Codex
+  provider. A `hermes-tellico --frontier` overlay is possible but not built.
 - **The advisor inversion.** A Qwen lead that consults the frontier model at
   checkpoints would spend fewer frontier tokens still. It needs a tool on the
   OpenCode side and is not built.
