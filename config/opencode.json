@@ -678,7 +678,8 @@
     "__TELLICO_PLUGIN_DIR__/compaction-guard",
     "__TELLICO_PLUGIN_DIR__/remote-control",
     "__TELLICO_PLUGIN_DIR__/loop-guard",
-    "__TELLICO_PLUGIN_DIR__/disk-guard"
+    "__TELLICO_PLUGIN_DIR__/disk-guard",
+    "__TELLICO_PLUGIN_DIR__/frontier-guard"
   ],
   "tool_output": {
     "max_lines": 300,
@@ -747,6 +748,30 @@
         "doom_loop": "deny"
       }
     },
+    "frontier-tellico": {
+      "description": "Frontier-model lead (Sonnet unless the launcher names another). Plans, briefs the two Qwen workers, checks their work and integrates it; does not edit files itself. Needs that provider's API key in OpenCode.",
+      "mode": "primary",
+      "model": "anthropic/claude-sonnet-5-5",
+      "prompt": "{file:./prompts/frontier.md}",
+      "steps": 200,
+      "permission": {
+        "read": "allow",
+        "glob": "allow",
+        "grep": "allow",
+        "list": "allow",
+        "edit": "deny",
+        "bash": "allow",
+        "webfetch": "allow",
+        "websearch": "allow",
+        "lsp": "allow",
+        "task": {
+          "*": "deny",
+          "tellico-worker-0": "allow",
+          "tellico-worker-1": "allow"
+        },
+        "doom_loop": "deny"
+      }
+    },
     "build-tellico-0": {
       "description": "Single-agent Tellico engineer on node 0. Does the work itself -- reading, editing, running checks -- with no workers and no delegation. Use instead of the orchestrate lead when the task does not split into independent units.",
       "mode": "primary",
@@ -797,7 +822,7 @@
       "description": "General implementation, investigation, testing, or review worker pinned to Qwen on tellico-compute0. Use for one bounded unit with explicit file ownership.",
       "mode": "subagent",
       "model": "tellico-0-worker/qwen3.8-27b-gsq-iq3s",
-      "variant": "medium",
+      "variant": "xhigh",
       "temperature": 0.5,
       "top_p": 0.95,
       "prompt": "{file:./prompts/worker.md}",
@@ -812,7 +837,7 @@
       "description": "General implementation, investigation, testing, or review worker pinned to Qwen on tellico-compute1. Use for one bounded unit with explicit file ownership.",
       "mode": "subagent",
       "model": "tellico-1-worker/qwen3.8-27b-gsq-iq3s",
-      "variant": "medium",
+      "variant": "xhigh",
       "temperature": 0.5,
       "top_p": 0.95,
       "prompt": "{file:./prompts/worker.md}",

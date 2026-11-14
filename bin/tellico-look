@@ -3,28 +3,28 @@ set -eu
 
 config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
 config_dir="$config_home/tellico-qwen"
-model=${TELLICO_VISION_MODEL:-qwen3-vl-8b}
+# The cluster model reads images itself since 2026-11-03; the separate CPU
+# model this used to ask (qwen3-vl-8b) was retired on 2026-11-14.
+model=${TELLICO_VISION_MODEL:-qwen3.8-27b-gsq-iq3s}
 
 usage() {
   cat <<'EOF'
 usage: tellico-look IMAGE [QUESTION]
 
-Asks the gateway's vision model (Qwen3-VL-8B) about one image and prints its
-answer. The Tellico models now see images themselves (read the file in the
-agent); this is the separate CPU model, for scripts and other tools: a specific question ("Is the status bar visible?",
-"What does the error dialog say?") gets a better answer than a general
-description, which is what it gives with no question.
+Asks Tellico's model about one image, through the API gateway, and prints its
+answer. Agents see images themselves (read the file in the agent); this is
+for scripts and other tools. A specific question ("Is the status bar
+visible?", "What does the error dialog say?") gets a better answer than a
+general description, which is what it gives with no question.
 
-It runs on CPU, one image at a time, and takes about a minute -- longer when
-another image is ahead of it. Give the shell call a timeout of several
-minutes. PNG, JPEG, WebP, GIF and BMP are accepted, up to 20 MB.
-
-It goes through the API gateway in either install mode: a gateway install
-uses its own key, a tunnel install the one in api-key.gateway.
+It takes a few seconds, more when the shared servers are busy. PNG, JPEG,
+WebP, GIF and BMP are accepted, up to 20 MB. It goes through the gateway in
+either install mode: a gateway install uses its own key, a tunnel install the
+one in api-key.gateway.
 
 environment:
   TELLICO_GATEWAY_URL   Gateway base URL. Unset, the one install.sh recorded.
-  TELLICO_VISION_MODEL  Model to ask (default: qwen3-vl-8b).
+  TELLICO_VISION_MODEL  Model to ask (default: qwen3.8-27b-gsq-iq3s, the cluster's).
 EOF
 }
 
@@ -53,8 +53,7 @@ tellico_client_env() {
   sed -n "s/^$1='\(.*\)'$/\1/p" "$config_dir/client.env" 2>/dev/null | head -n 1
 }
 
-# The vision model is reached only through the gateway; the SSH tunnel goes to
-# the cluster servers, which have no vision projector. So a tunnel install
+# Through the gateway in both modes, so this needs no tunnel: a tunnel install
 # uses its gateway key, the same one remote control signs in with.
 mode=$(tellico_client_env TELLICO_MODE)
 case ${mode:-tunnel} in
@@ -70,7 +69,7 @@ if [ -z "$gateway" ]; then
 fi
 if [ ! -s "$key_file" ]; then
   echo "tellico-look: no gateway API key in $key_file" >&2
-  echo 'A tunnel install needs one there too (mode 600) to reach the vision model.' >&2
+  echo 'A tunnel install needs one there too (mode 600) to reach the gateway.' >&2
   exit 1
 fi
 

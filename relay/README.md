@@ -94,6 +94,21 @@ Turning remote control on means a stolen gateway key could prompt your agents,
 not just call the model. That is why it is opt-in per device. Revoke a leaked
 key with the gateway.
 
+## Frontier-lead usage
+
+The relay also takes `POST /tellico/usage` from each device's
+`tellico-savings` (the client's `savings/`), authenticated with the same
+gateway key: per-session, per-day token counts and list-price costs, session
+ids already hashed, at most 2,000 rows and 2 MB a request. It validates every
+field and upserts by (user, device, row key) into its own SQLite file,
+`/var/lib/tellico-dashboard/frontier-usage.db` when that directory is
+writable (beside the usage dashboard's database, group `grafana`, mode 660)
+and otherwise `frontier-usage.db` in the relay's state directory.
+`TELLICO_RELAY_USAGE_DB` picks another path, or `off` to refuse the route.
+Grafana reads it as the "Tellico frontier usage" data source
+(`dashboard/grafana/`). This is a separate store, not relay state: nothing
+here reaches a plugin or a phone.
+
 ## Running the relay
 
 On the gateway host:

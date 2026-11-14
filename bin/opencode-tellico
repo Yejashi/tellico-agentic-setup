@@ -10,7 +10,10 @@ tunnel_command="$script_dir/tellico-qwen-tunnel"
 
 node=
 think=${TELLICO_THINK:-}
+worker_think=${TELLICO_WORKER_THINK:-xhigh}
 solo=${TELLICO_SOLO:-1}
+frontier=${TELLICO_FRONTIER:-0}
+frontier_model=${TELLICO_FRONTIER_MODEL:-}
 steps=${TELLICO_STEPS:-}
 websearch=${TELLICO_WEBSEARCH:-tavily}
 connection=${TELLICO_CONNECTION:-}
@@ -27,7 +30,8 @@ magic_context_config="$config_home/cortexkit/magic-context.jsonc"
 
 usage() {
   cat <<'EOF'
-usage: opencode-tellico [0|1] [--orchestrate] [--think LEVEL] [--steps N] [--no-magic-context]
+usage: opencode-tellico [0|1] [--orchestrate | --frontier [--frontier-model P/M]]
+                        [--think LEVEL] [--steps N] [--no-magic-context]
                         [--connection tunnel|gateway] [--[no-]remote-control]
                         [OPENCODE_ARGS...]
 
@@ -41,6 +45,16 @@ node-pinned workers. Use it when the work splits into independent units. Both
 agents are always defined, so "tab" switches between them mid-session;
 --orchestrate only picks which one the session starts on. --solo, the old
 switch for build-tellico, is still accepted.
+
+--frontier opens on frontier-tellico: a lead on a hosted frontier model
+(anthropic/claude-sonnet-5-5 unless --frontier-model or TELLICO_FRONTIER_MODEL
+names another) that plans, briefs the two Qwen workers, checks their work and
+integrates it, but edits nothing itself, so the metered model spends its
+tokens on judgment and the local workers do the reading and editing. It is
+always defined, so "tab" reaches it in any session. It needs that provider's
+key in OpenCode, from "opencode auth login" or ANTHROPIC_API_KEY. Its context
+is held to the workers' 128k so that compaction, which runs on Qwen, fits.
+For a Claude subscription use claude-tellico instead.
 
 With no number, the lead node is derived from this device, so that several
 users do not all lead on node 0 and compete for one server's prompt cache.
@@ -58,8 +72,8 @@ work agent to medium. There are three ways to change it:
 
   off      no reasoning at all, fastest
   low      brief reasoning
-  medium   the default for the leads, build-tellico and both workers
-  xhigh    the most the chat template allows
+  medium   the default for the leads and build-tellico
+  xhigh    the most the chat template allows; the workers' default
 
 OpenCode's compaction is replaced by the Magic Context plugin by default: old
 history is summarised in the background by a hidden worker-slot session
@@ -70,6 +84,8 @@ session; see "Magic Context" in the README for what the plugin costs.
 examples:
   opencode-tellico 0
   opencode-tellico 0 --orchestrate
+  opencode-tellico --frontier
+  opencode-tellico --frontier-model anthropic/claude-opus-5-5
   opencode-tellico 1 --think low
   opencode-tellico 1 --orchestrate --think off
   opencode-tellico 0 --no-magic-context
@@ -91,6 +107,9 @@ environment:
   TELLICO_THINK    Default thinking level, same values as --think, which
                    overrides it. Unset, the agents' configured level
                    (medium) applies.
+  TELLICO_WORKER_THINK
+                   The workers' thinking level when --think is not given.
+                   Unset, xhigh.
   TELLICO_SOLO     Set to 0 to open on orchestrate-tellico by default, as
                    --orchestrate does. Unset, sessions open on build-tellico.
   TELLICO_STEPS    Tool steps either primary agent may take in one turn before it
@@ -98,6 +117,10 @@ environment:
                    overrides it. Unset, the configured 200 applies. Raise it
                    for a long unattended session, which otherwise
                    stops and waits for input at the limit.
+  TELLICO_FRONTIER Set to 1 to open on frontier-tellico, as --frontier does.
+  TELLICO_FRONTIER_MODEL
+                   provider/model for the frontier lead, as --frontier-model.
+                   Unset, anthropic/claude-sonnet-5-5.
   TELLICO_LEAD_NODE
                    Force the lead node to 0 or 1 instead of deriving it from
                    this device.
@@ -148,8 +171,9 @@ environment:
                    Logs metadata only, never commands, prompts or outputs.
                    Background timings measure dispatch return, not completion.
   TELLICO_T3CODE   Set to 1 to make OpenCode's built-in build agent act as
-                   build-tellico, for t3code, which always picks "build".
-                   install.sh sets it on the Tellico instance it adds to t3code.
+                   build-tellico, for t3code, which always picks "build", or
+                   to frontier to make it act as frontier-tellico. install.sh
+                   sets these on the two instances it adds to t3code.
 EOF
 }
 
@@ -191,6 +215,19 @@ while [ "$#" -gt 0 ]; do
     --orchestrate)
       solo=0
       shift
+      ;;
+    --frontier)
+      frontier=1
+      shift
+      ;;
+    --frontier-model)
+      if [ "$#" -lt 2 ]; then
+        echo 'opencode-tellico: --frontier-model requires provider/model' >&2
+        exit 2
+      fi
+      frontier=1
+      frontier_model=$2
+      shift 2
       ;;
     --magic-context)
       magic_context=1
@@ -240,6 +277,49 @@ case $solo in
     ;;
 esac
 
+case $frontier in
+  0|1) ;;
+  false|no|off) frontier=0 ;;
+  true|yes|on) frontier=1 ;;
+  *)
+    echo "opencode-tellico: TELLICO_FRONTIER must be 0 or 1, got '$frontier'" >&2
+    exit 2
+    ;;
+esac
+
+# Spliced into JSON below, so only the characters a provider/model id uses.
+# Unset, the model config/opencode.json gives frontier-tellico applies.
+frontier_default=anthropic/claude-sonnet-5-5
+case ${frontier_model:-$frontier_default} in
+  /* | */ | *[!A-Za-z0-9._:@/-]*)
+    echo "opencode-tellico: --frontier-model must be provider/model, got '$frontier_model'" >&2
+    exit 2
+    ;;
+  */*) ;;
+  *)
+    echo "opencode-tellico: --frontier-model must be provider/model, got '$frontier_model'" >&2
+    exit 2
+    ;;
+esac
+frontier_effective=${frontier_model:-$frontier_default}
+
+# Whether OpenCode can authenticate to a provider: its PROVIDER_API_KEY
+# variable (the name OpenCode's catalogue uses for the common providers:
+# ANTHROPIC_API_KEY, OPENAI_API_KEY, ...) or an "opencode auth login" entry.
+# A heuristic -- some providers use other variables -- used only to decide
+# what to cap and whether to print a hint, never to refuse a launch.
+tellico_has_credential() {
+  case $1 in
+    *[!a-z0-9_-]* | '') return 1 ;;
+  esac
+  tellico_key_var=$(printf '%s_API_KEY' "$1" | tr 'a-z-' 'A-Z_')
+  eval "tellico_key_value=\${${tellico_key_var}:-}"
+  [ -n "$tellico_key_value" ] && return 0
+  grep -qs "\"$1\"" "${XDG_DATA_HOME:-${HOME:-}/.local/share}/opencode/auth.json"
+}
+frontier_provider=${frontier_effective%%/*}
+frontier_model_id=${frontier_effective#*/}
+
 case $steps in
   '') ;;
   *[!0-9]* | 0)
@@ -284,6 +364,19 @@ case $think in
     exit 2
     ;;
 esac
+case $worker_think in
+  off|low|medium|xhigh) ;;
+  *)
+    echo "opencode-tellico: unknown TELLICO_WORKER_THINK '$worker_think'" >&2
+    echo 'Use one of: off, low, medium, xhigh' >&2
+    exit 2
+    ;;
+esac
+# --think sets every agent, workers included; without it the workers keep
+# their own level, xhigh unless TELLICO_WORKER_THINK says otherwise.
+if [ -n "$think" ]; then
+  worker_think=$think
+fi
 
 if ! command -v opencode >/dev/null 2>&1; then
   echo 'opencode-tellico: opencode is not installed or not on PATH' >&2
@@ -459,7 +552,9 @@ quiet_model="${model}-quiet"
 # --orchestrate the lead that can also delegate useful independent units. Both are defined for
 # both nodes, so "tab" still switches between them inside a session -- this only picks the one the
 # session starts with.
-if [ "$solo" = 1 ]; then
+if [ "$frontier" = 1 ]; then
+  lead_agent=frontier-tellico
+elif [ "$solo" = 1 ]; then
   lead_agent="build-tellico-${node}"
 else
   lead_agent="orchestrate-tellico-${node}"
@@ -534,13 +629,22 @@ fi
 # later one silently replace the earlier.
 think_overrides=""
 for tellico_agent in orchestrate-tellico-0 orchestrate-tellico-1 \
-  build-tellico-0 build-tellico-1 tellico-worker-0 tellico-worker-1; do
+  build-tellico-0 build-tellico-1 tellico-worker-0 tellico-worker-1 frontier-tellico; do
   tellico_fields=""
-  if [ -n "$think" ]; then
+  # The frontier lead is a hosted model: Qwen's thinking levels mean nothing
+  # to it, and --frontier-model is the only other thing a launch sets on it.
+  if [ "$tellico_agent" = frontier-tellico ]; then
+    if [ -n "$frontier_model" ]; then
+      tellico_fields="\"model\":\"${frontier_model}\""
+    fi
+  elif [ "${tellico_agent#tellico-worker-}" != "$tellico_agent" ]; then
+    # Always written, so TELLICO_WORKER_THINK takes effect on OpenCode 1 too.
+    tellico_fields="\"variant\":\"${worker_think}\""
+  elif [ -n "$think" ]; then
     tellico_fields="\"variant\":\"${think}\""
   fi
   case $tellico_agent in
-    build-tellico-*|orchestrate-tellico-*)
+    build-tellico-*|orchestrate-tellico-*|frontier-tellico)
       if [ -n "$steps" ]; then
         tellico_fields="${tellico_fields:+${tellico_fields},}\"steps\":${steps}"
       fi
@@ -580,21 +684,34 @@ fi
 if [ "${opencode_major:-1}" -lt 2 ]; then
   quiet_model=$model
 fi
-think_kwargs=
-think_stop=
-if [ -n "$think" ] && [ "${opencode_major:-1}" -ge 2 ]; then
-  if [ "$think" = off ]; then
-    think_kwargs='{"enable_thinking":false,"preserve_thinking":false}'
+# The chat_template_kwargs (and stop) that select a thinking level, for the
+# per-launch provider block below.
+tellico_think_body() {
+  if [ "$1" = off ]; then
     # See the "off" variant in config/opencode.json: with thinking off the
     # model sometimes closes a reasoning block it never opened and starts
     # its answer over; stopping at that tag keeps the first, whole answer.
-    think_stop=',"stop":["</think>"]'
+    printf '%s' '{"chat_template_kwargs":{"enable_thinking":false,"preserve_thinking":false},"stop":["</think>"]}'
   else
-    think_kwargs="{\"enable_thinking\":true,\"reasoning_effort\":\"${think}\",\"preserve_thinking\":false}"
+    printf '{"chat_template_kwargs":{"enable_thinking":true,"reasoning_effort":"%s","preserve_thinking":false}}' "$1"
   fi
+}
+# OpenCode 2 only (OpenCode 1 takes the agent variants above). The leads'
+# providers carry --think when it is given. The workers' providers always
+# carry the workers' level, because a session OpenCode 2 opens directly on a
+# worker agent -- which is what the Claude/Codex bridge does with "run
+# --agent" -- does not apply that agent's variant; a session variant still
+# wins over this, so the agent variant agrees with it.
+lead_think_body=
+worker_think_body=
+if [ "${opencode_major:-1}" -ge 2 ]; then
+  if [ -n "$think" ]; then
+    lead_think_body=$(tellico_think_body "$think")
+  fi
+  worker_think_body=$(tellico_think_body "$worker_think")
 fi
 provider_config=
-if [ -n "$connection" ] || [ -n "$think_kwargs" ]; then
+if [ -n "$connection" ] || [ -n "$lead_think_body" ] || [ -n "$worker_think_body" ]; then
   for tellico_provider in tellico-0 tellico-0-worker tellico-1 tellico-1-worker; do
     tellico_fields=
     if [ -n "$connection" ]; then
@@ -604,11 +721,60 @@ if [ -n "$connection" ] || [ -n "$think_kwargs" ]; then
       esac
       tellico_fields="\"options\":{\"baseURL\":\"${tellico_base}\",\"apiKey\":\"{file:${key_file}}\"}"
     fi
-    if [ -n "$think_kwargs" ]; then
-      tellico_fields="${tellico_fields:+${tellico_fields},}\"models\":{\"${model_id}\":{\"options\":{\"extraBody\":{\"chat_template_kwargs\":${think_kwargs}${think_stop}}}}}"
+    case $tellico_provider in
+      *-worker) tellico_body=$worker_think_body ;;
+      *) tellico_body=$lead_think_body ;;
+    esac
+    if [ -n "$tellico_body" ]; then
+      tellico_fields="${tellico_fields:+${tellico_fields},}\"models\":{\"${model_id}\":{\"options\":{\"extraBody\":${tellico_body}}}}"
     fi
-    provider_config="${provider_config}\"${tellico_provider}\":{${tellico_fields}},"
+    if [ -n "$tellico_fields" ]; then
+      provider_config="${provider_config}\"${tellico_provider}\":{${tellico_fields}},"
+    fi
   done
+fi
+# A frontier model's window is held to the workers' 131072, with the same
+# output limit, for two reasons. Its compaction and summary run on the quiet
+# Qwen model, so a session larger than Qwen's window could never be compacted;
+# limit.input with compaction.reserved fires compaction where that request
+# still fits, exactly as for a Qwen lead. And every turn resends the whole
+# context to a metered model, so a 1M window left alone is the costliest way
+# to run a long session. OpenCode merges this over the catalog's entry.
+#
+# frontier-tellico is in every session and t3code or the VS Code picker can
+# put any model on it, so the cap covers the usual frontier models, not only
+# the configured one. But only for a provider this device has a credential
+# for: a provider block alone makes OpenCode list that provider's whole
+# catalogue in every model picker (measured on 2.2.5), key or no key. The
+# model named with --frontier-model or TELLICO_FRONTIER_MODEL is always capped.
+frontier_caps=${TELLICO_FRONTIER_CAP-anthropic/claude-sonnet-5-5 anthropic/claude-opus-5-5 openai/gpt-6.1-sol openai/gpt-6.1-terra}
+frontier_cap_entries=
+for tellico_entry in $frontier_effective $frontier_caps; do
+  # Spliced into JSON, so the same check as --frontier-model; bad entries
+  # in TELLICO_FRONTIER_CAP are skipped rather than fatal.
+  case $tellico_entry in
+    /* | */ | *[!A-Za-z0-9._:@/-]*) continue ;;
+    */*) ;;
+    *) continue ;;
+  esac
+  if [ "$tellico_entry" = "$frontier_effective" ] && { [ "$frontier" = 1 ] || [ -n "$frontier_model" ]; }; then
+    :
+  elif ! tellico_has_credential "${tellico_entry%%/*}"; then
+    continue
+  fi
+  frontier_cap_entries="${frontier_cap_entries}${tellico_entry}
+"
+done
+frontier_cap_entries=$(printf '%s' "$frontier_cap_entries" | sort -u)
+for tellico_provider in $(printf '%s\n' "$frontier_cap_entries" | sed -n 's#/.*##p' | sort -u); do
+  tellico_models=
+  for tellico_entry in $frontier_cap_entries; do
+    [ "${tellico_entry%%/*}" = "$tellico_provider" ] || continue
+    tellico_models="${tellico_models}\"${tellico_entry#*/}\":{\"limit\":{\"context\":131072,\"input\":131072,\"output\":32768}},"
+  done
+  provider_config="${provider_config}\"${tellico_provider}\":{\"models\":{${tellico_models%,}}},"
+done
+if [ -n "$provider_config" ]; then
   provider_config=",\"provider\":{${provider_config%,}}"
 fi
 
@@ -619,17 +785,35 @@ fi
 # redefined as build-tellico on the lead node. OpenCode merges these fields
 # over its own build agent. Of build-tellico's permissions only the two
 # denies are copied: t3code writes its own session rules for its approval
-# modes, and an agent-level "allow" for bash or edit would override them.
+# modes, and those are what should decide. On 2.2.5 a session rule beats an
+# agent rule (measured 2026-11-14), so t3code's full-access "*": "allow"
+# also overrides an agent's deny -- which is why the frontier lead's edit
+# deny is enforced again by plugins/frontier-guard.
 # Keep the rest in step with build-tellico in config/opencode.json; a test
 # compares the two.
 t3code_build=
+session_model=$model
 case ${TELLICO_T3CODE:-0} in
   1|true|yes|on)
     t3code_build=",\"build\":{\"description\":\"build-tellico on node ${node}, as t3code's build agent.\",\"model\":\"${model}\",\"variant\":\"${think:-medium}\",\"temperature\":0.5,\"top_p\":0.95,\"prompt\":\"{file:${config_dir}/prompts/build.md}\",\"steps\":${steps:-200},\"permission\":{\"task\":\"deny\",\"doom_loop\":\"deny\"}}"
     ;;
+  # The "Tellico Frontier" instance: build becomes frontier-tellico. t3code
+  # sends the model picked in its own picker with every prompt, so the model
+  # here is only the default. The edit deny is the point of the agent; under
+  # t3code's full-access or auto-accept rules plugins/frontier-guard is what
+  # actually enforces it. task is allowed for the two workers alone.
+  frontier)
+    # t3code preselects the server's default model, so make that the
+    # frontier model -- when this device can reach it; otherwise the picker
+    # would open on a model that only answers with an auth error.
+    if tellico_has_credential "$frontier_provider"; then
+      session_model=$frontier_effective
+    fi
+    t3code_build=",\"build\":{\"description\":\"frontier-tellico, as t3code's build agent.\",\"model\":\"${frontier_effective}\",\"prompt\":\"{file:${config_dir}/prompts/frontier.md}\",\"steps\":${steps:-200},\"permission\":{\"edit\":\"deny\",\"task\":{\"*\":\"deny\",\"tellico-worker-0\":\"allow\",\"tellico-worker-1\":\"allow\"},\"doom_loop\":\"deny\"}}"
+    ;;
 esac
 
-runtime_config="{\"model\":\"${model}\",\"small_model\":\"${quiet_model}\",\"default_agent\":\"${lead_agent}\",\"agent\":{\"compaction\":{\"model\":\"${quiet_model}\"},\"summary\":{\"model\":\"${quiet_model}\"},\"title\":{\"model\":\"${quiet_model}\"}${think_overrides}${t3code_build}}${websearch_config}${magic_context_config_json}${provider_config}}"
+runtime_config="{\"model\":\"${session_model}\",\"small_model\":\"${quiet_model}\",\"default_agent\":\"${lead_agent}\",\"agent\":{\"compaction\":{\"model\":\"${quiet_model}\"},\"summary\":{\"model\":\"${quiet_model}\"},\"title\":{\"model\":\"${quiet_model}\"}${think_overrides}${t3code_build}}${websearch_config}${magic_context_config_json}${provider_config}}"
 
 # OpenCode's interactive command takes no --model (v2.0.24 rejects the flag
 # outright), so the lead model and agent reach the session through
@@ -638,13 +822,62 @@ runtime_config="{\"model\":\"${model}\",\"small_model\":\"${quiet_model}\",\"def
 # $standalone_flag, $background_env and $websearch_env are each one word or
 # empty, so all three must stay unquoted.
 # shellcheck disable=SC2086
+run_model=$model
+if [ "$frontier" = 1 ]; then
+  run_model=$frontier_effective
+  # A hint only: the key may also come from a provider-specific variable or a
+  # store this cannot see, and OpenCode's own error names the problem anyway.
+  if ! tellico_has_credential "$frontier_provider"; then
+    echo "opencode-tellico: no ${frontier_provider} credential found for the frontier lead." >&2
+    echo "Run \"opencode auth login\" or set the provider's API key variable." >&2
+    case $frontier_provider in
+      anthropic) echo 'A Claude subscription works only in Claude Code: use claude-tellico.' >&2 ;;
+      openai) echo 'A ChatGPT plan can sign in there, or use codex-tellico.' >&2 ;;
+    esac
+  fi
+fi
 if [ "${1:-}" = run ]; then
   shift
   # No later turn to deliver a background result into; see above.
   background_env=OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=false
+  # --model outranks the agent's own model, so it is left off when the run
+  # names an agent or a model itself. Otherwise "run --agent
+  # tellico-worker-1", which is how the Claude/Codex bridge starts a worker,
+  # would run on the lead's provider: no X-Tellico-Role: worker header for
+  # the gateway's lead-first admission, and no worker thinking level.
+  #
+  # A run opened on a worker gets that worker's own provider and the
+  # workers' level as the session variant, "provider/model#variant": on
+  # 2.2.5 the agent variant from the installed config outranks a per-launch
+  # provider setting, and a per-launch agent variant is dropped, so this is
+  # the one place --think / TELLICO_WORKER_THINK reach such a run.
+  run_model_args="--model $run_model"
+  tellico_prev=
+  for tellico_arg in "$@"; do
+    tellico_agent_arg=
+    case $tellico_prev in
+      --agent) tellico_agent_arg=$tellico_arg ;;
+    esac
+    case $tellico_arg in
+      --agent=*) tellico_agent_arg=${tellico_arg#--agent=} ;;
+    esac
+    case $tellico_agent_arg in
+      tellico-worker-0|tellico-worker-1)
+        if [ -n "$run_model_args" ]; then
+          run_model_args="--model tellico-${tellico_agent_arg#tellico-worker-}-worker/${model_id}#${worker_think}"
+        fi
+        ;;
+      ?*) run_model_args= ;;
+    esac
+    case $tellico_arg in
+      --model|--model=*|-m) run_model_args= ; tellico_prev=model ; break ;;
+    esac
+    tellico_prev=$tellico_arg
+  done
+  # $run_model_args is two words or empty; model ids contain no spaces.
   exec env $background_env $websearch_env OPENCODE_CONFIG="$client_config" \
     OPENCODE_CONFIG_CONTENT="$runtime_config" \
-    opencode run $standalone_flag --model "$model" "$@"
+    opencode run $standalone_flag $run_model_args "$@"
 fi
 
 # "serve" is the headless API server the tellico-vscode extension drives: the

@@ -39,6 +39,10 @@ const ENV_SECRET_RE = /(^|\/)\.env(\.[A-Za-z0-9_-]+)?$/;
 // API key. .pub is public by definition and stays readable.
 const SSH_PRIVATE_RE = /(^|\/)\.ssh\/(id_[A-Za-z0-9_-]+|[A-Za-z0-9_.-]+_(rsa|dsa|ecdsa|ed25519))$/;
 
+// OpenCode's own credential store ($XDG_DATA_HOME/opencode/auth.json), where
+// "opencode auth login" keeps the hosted provider key a --frontier lead uses.
+const OPENCODE_AUTH_RE = /(^|\/)opencode\/auth\.json$/;
+
 // A command only reads a file if it hands it to something that prints bytes.
 const READ_UTIL_RE =
   /(^|[|&;(\s])(cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|ag|awk|sed|sort|uniq|cut|nl|tr|xxd|od|strings|base64|cp|tee|dd|install|scp)([\s]|$)/;
@@ -57,6 +61,7 @@ function secretKind(path) {
   const resolved = expandHome(path);
   if (TELLICO_SECRET_RE.test(resolved)) return "a Tellico credential";
   if (SSH_PRIVATE_RE.test(resolved)) return "an SSH private key";
+  if (OPENCODE_AUTH_RE.test(resolved)) return "OpenCode's credential store";
   if (ENV_EXAMPLE_RE.test(resolved)) return null;
   if (ENV_SECRET_RE.test(resolved)) return "a .env secret file";
   return null;

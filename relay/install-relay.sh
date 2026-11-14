@@ -111,9 +111,15 @@ EOF
 chmod 600 "$env_file"
 echo "Wrote     $env_file"
 
+# "degraded" means some other unit failed, not that there is no manager: it
+# exits non-zero, and treating it as absent silently skipped the restart on
+# the gateway host (2026-11-14). "offline" or an error is the real absence.
 have_systemd_user() {
-  command -v systemctl >/dev/null 2>&1 &&
-    systemctl --user is-system-running >/dev/null 2>&1
+  command -v systemctl >/dev/null 2>&1 || return 1
+  case $(systemctl --user is-system-running 2>/dev/null) in
+    running|degraded|starting|initializing) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 if have_systemd_user; then

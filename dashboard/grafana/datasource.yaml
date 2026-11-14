@@ -8,3 +8,12 @@ datasources:
     editable: false
     jsonData:
       path: /var/lib/tellico-dashboard/dashboard.db
+  # Frontier-lead usage pushed by each device's tellico-savings, which the
+  # relay stores beside dashboard.db (relay/tellico_relay.py, UsageStore).
+  - name: Tellico frontier usage
+    uid: tellico-usage
+    type: frser-sqlite-datasource
+    isDefault: false
+    editable: false
+    jsonData:
+      path: /var/lib/tellico-dashboard/frontier-usage.db

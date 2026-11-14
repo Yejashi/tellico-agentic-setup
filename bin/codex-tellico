@@ -1,0 +1,154 @@
+#!/bin/sh
+set -eu
+
+config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
+config_dir="$config_home/tellico-qwen"
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+tunnel_command="$script_dir/tellico-qwen-tunnel"
+server="$config_dir/mcp/tellico_workers_mcp.py"
+prompt_file="$config_dir/prompts/frontier-mcp.md"
+
+model=${TELLICO_CODEX_MODEL:-gpt-6.1-terra}
+effort=${TELLICO_CODEX_EFFORT:-high}
+edits=0
+
+usage() {
+  cat <<'EOF'
+usage: codex-tellico [--think LEVEL] [--allow-edits] [CODEX_ARGS...]
+
+Starts the Codex CLI as the frontier lead of a Tellico team: the OpenAI model
+(Sol, Terra, ...) plans, decides, briefs and verifies, and Tellico's two Qwen
+workers do the reading, editing and test runs through the tellico_run tool.
+It is the Codex counterpart of claude-tellico, uses the same bridge, and runs
+on your own Codex login, ChatGPT plan or API key alike.
+
+The lead runs in Codex's read-only sandbox, so its own shell and patches
+cannot change the project; every change goes through a worker. --allow-edits
+uses the workspace-write sandbox instead, for small integration fixes. Your
+own ~/.codex/config.toml is read as usual and not modified; plain "codex" is
+not affected.
+
+Everything else goes to codex unchanged: a prompt, -m MODEL, exec, resume,
+and so on. With no -m, GPT-6.1 Terra leads, at high reasoning effort unless
+you pass -c model_reasoning_effort=... yourself.
+
+  --think LEVEL      the workers' thinking level: off, low, medium, xhigh
+                     (default xhigh)
+
+environment:
+  TELLICO_CODEX_MODEL    Lead model when no -m is given. Default gpt-6.1-terra.
+  TELLICO_CODEX_EFFORT   Lead reasoning effort. Default high.
+  TELLICO_WORKER_TIMEOUT Seconds one worker task may run. Default 2700.
+  TELLICO_THINK          Worker thinking level, as --think. Unset, xhigh.
+
+examples:
+  codex-tellico
+  codex-tellico -m gpt-6.1-terra 'Add retries to the uploader; tests must pass'
+  codex-tellico exec -m gpt-6.1-sol 'Fix the failing test in tests/api'
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --think)
+      if [ "$#" -lt 2 ]; then
+        echo 'codex-tellico: --think requires a level' >&2
+        exit 2
+      fi
+      TELLICO_THINK=$2
+      export TELLICO_THINK
+      shift 2
+      ;;
+    --allow-edits)
+      edits=1
+      shift
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+case ${TELLICO_THINK:-} in
+  ''|off|low|medium|xhigh) ;;
+  *)
+    echo "codex-tellico: unknown thinking level '${TELLICO_THINK}'" >&2
+    echo 'Use one of: off, low, medium, xhigh' >&2
+    exit 2
+    ;;
+esac
+
+for tellico_command in codex python3; do
+  if ! command -v "$tellico_command" >/dev/null 2>&1; then
+    echo "codex-tellico: $tellico_command is not installed or not on PATH" >&2
+    exit 1
+  fi
+done
+for tellico_file in "$server" "$prompt_file" "$script_dir/opencode-tellico"; do
+  if [ ! -r "$tellico_file" ]; then
+    echo "codex-tellico: missing $tellico_file" >&2
+    echo 'Rerun install.sh --no-start from the tellico-agentic-setup repository.' >&2
+    exit 1
+  fi
+done
+# Both paths are spliced into TOML strings below.
+case $server$script_dir in
+  *'"'* | *'\'*)
+    echo 'codex-tellico: the install path contains a quote or backslash' >&2
+    exit 1
+    ;;
+esac
+
+if ! "$tunnel_command" start >/dev/null; then
+  "$tunnel_command" status >&2 || true
+  exit 1
+fi
+
+# The same lead prompt as claude-tellico.
+prompt=$(cat "$prompt_file")
+sandbox=read-only
+if [ "$edits" = 1 ]; then
+  sandbox=workspace-write
+  prompt="$prompt
+
+This launch overrides the above: you may edit files. Do so only for a fix of
+a few lines where writing the brief would cost more than the edit;
+everything larger still goes to a worker."
+fi
+
+model_args="--model $model"
+effort_args="model_reasoning_effort=\"$effort\""
+for tellico_arg in "$@"; do
+  case $tellico_arg in
+    -m|--model|--model=*) model_args= ;;
+    *model_reasoning_effort=*) effort_args= ;;
+  esac
+done
+case $effort in
+  *[!a-z]* | '')
+    echo "codex-tellico: TELLICO_CODEX_EFFORT must be a level such as high, got '$effort'" >&2
+    exit 2
+    ;;
+esac
+
+# Codex reads -c values as TOML and falls back to a plain string, which is
+# what the prompt becomes. A worker task runs for minutes, against Codex's
+# 60-second default tool timeout, and the bridge tool is approved up front:
+# asking before every dispatch is the friction this launcher removes.
+mcp=mcp_servers.tellico-workers
+# $model_args is two words or empty, so it stays unquoted.
+# shellcheck disable=SC2086
+exec codex \
+  -c "${mcp}.command=\"python3\"" \
+  -c "${mcp}.args=[\"-I\", \"${server}\"]" \
+  -c "${mcp}.env={TELLICO_OPENCODE_TELLICO=\"${script_dir}/opencode-tellico\"}" \
+  -c "${mcp}.startup_timeout_sec=30" \
+  -c "${mcp}.tool_timeout_sec=$(( ${TELLICO_WORKER_TIMEOUT:-2700} + 120 ))" \
+  -c "${mcp}.default_tools_approval_mode=\"approve\"" \
+  -c "developer_instructions=$prompt" \
+  ${effort_args:+-c "$effort_args"} \
+  --sandbox "$sandbox" $model_args "$@"

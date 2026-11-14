@@ -468,11 +468,26 @@ install -m 644 "$script_dir/lib/checks.sh" "$config_dir/lib/checks.sh"
 install -m 600 "$script_dir/prompts/orchestrate.md" "$config_dir/prompts/orchestrate.md"
 install -m 600 "$script_dir/prompts/worker.md" "$config_dir/prompts/worker.md"
 install -m 600 "$script_dir/prompts/build.md" "$config_dir/prompts/build.md"
+install -m 600 "$script_dir/prompts/frontier.md" "$config_dir/prompts/frontier.md"
+# Claude Code or Codex as the frontier lead: an MCP server (Python standard
+# library) that runs the Qwen workers through opencode-tellico, and launchers
+# that load it per session. Nothing is written into either tool's own
+# settings, so a plain "claude" or "codex" is unchanged.
+mkdir -p "$config_dir/mcp"
+install -m 600 "$script_dir/prompts/frontier-mcp.md" "$config_dir/prompts/frontier-mcp.md"
+install -m 644 "$script_dir/mcp/tellico_workers_mcp.py" "$config_dir/mcp/tellico_workers_mcp.py"
+install -m 755 "$script_dir/bin/claude-tellico" "$bin_dir/claude-tellico"
+install -m 755 "$script_dir/bin/codex-tellico" "$bin_dir/codex-tellico"
+# What the frontier lead cost and what the workers saved; the bridge refreshes
+# its ledger whenever a Claude or Codex lead starts.
+mkdir -p "$config_dir/savings"
+install -m 644 "$script_dir/savings/tellico_savings.py" "$config_dir/savings/tellico_savings.py"
+install -m 755 "$script_dir/bin/tellico-savings" "$bin_dir/tellico-savings"
 # OpenCode loads these itself, with its own bundled runtime: no npm install
 # and no build step. They enforce what the prompts can only ask for. Each is a
 # directory with a package.json because OpenCode 2 refuses a bare plugin file;
 # OpenCode 1 accepts either.
-for plugin in secret-guard dispatch-balance compaction-guard disk-guard; do
+for plugin in secret-guard dispatch-balance compaction-guard disk-guard frontier-guard; do
   # A plugin new since the last install has no directory yet.
   mkdir -p "$plugin_dir/$plugin"
   install -m 644 "$script_dir/plugins/$plugin/index.js" "$plugin_dir/$plugin/index.js"
@@ -583,9 +598,17 @@ if [ -d "$t3_home/userdata" ]; then
   else
     t3code_action=remove
   fi
+  # Two instances: "Tellico", whose build agent is build-tellico, and
+  # "Tellico Frontier", whose build agent is frontier-tellico, with the
+  # model picked in t3code (Sol, Sonnet, ...) leading the Qwen workers.
   t3code_status=0
   tellico_t3code_instance "$t3code_action" "$t3code_settings" \
     "$bin_dir/opencode-tellico" || t3code_status=$?
+  if [ "$t3code_status" = 0 ]; then
+    tellico_t3code_instance "$t3code_action" "$t3code_settings" \
+      "$bin_dir/opencode-tellico" tellico-frontier 'Tellico Frontier' frontier ||
+      t3code_status=$?
+  fi
   case $t3code_status in
     0) t3code_result=$t3code_action ;;
     2)
@@ -593,7 +616,7 @@ if [ -d "$t3_home/userdata" ]; then
       ;;
     *)
       echo "Skipped t3code: $t3code_settings is not valid JSON, or already" >&2
-      echo 'has a "tellico" provider instance that is not OpenCode.' >&2
+      echo 'has a "tellico" or "tellico-frontier" provider instance that is not OpenCode.' >&2
       ;;
   esac
 fi
@@ -616,13 +639,13 @@ else
   echo "Magic Context sessions use that file rather than the installed copy."
 fi
 
-# Codex support was removed: it exposes no delegation tool, so it could not
-# use the two workers this setup exists for. Clean up after an older install.
-rm -f "$bin_dir/codex-tellico" \
-  "${CODEX_HOME:-$HOME/.codex}/tellico.config.toml"
+# Codex as a Qwen harness was removed (it has no delegation tool, so it could
+# not use the two workers); clean up that install's config. codex-tellico is
+# now the other thing, a frontier lead over the workers, installed above.
+rm -f "${CODEX_HOME:-$HOME/.codex}/tellico.config.toml"
 install -m 755 "$script_dir/bin/tellico-qwen-tunnel" "$bin_dir/tellico-qwen-tunnel"
 # A second pair of eyes: the Tellico models see images themselves since
-# 2026-11-03; this asks the gateway's separate CPU vision model.
+# 2026-11-03; this asks one about a single image from a script or a shell.
 install -m 755 "$script_dir/bin/tellico-look" "$bin_dir/tellico-look"
 
 umask 077
@@ -702,6 +725,8 @@ case $t3code_result in
     echo 't3code: added a "Tellico" provider. Pick a tellico-0 or tellico-1 model'
     echo 'under it; its Build mode is build-tellico. A Tellico thread already open'
     echo 'keeps its old server until t3code is restarted.'
+    echo 't3code: added "Tellico Frontier". Pick a frontier model under it (e.g.'
+    echo 'openai/gpt-6.1-sol after "opencode auth login"); it leads the Qwen workers.'
     ;;
   remove)
     echo

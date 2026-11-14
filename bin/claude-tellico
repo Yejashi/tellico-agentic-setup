@@ -1,0 +1,142 @@
+#!/bin/sh
+set -eu
+
+config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
+config_dir="$config_home/tellico-qwen"
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+tunnel_command="$script_dir/tellico-qwen-tunnel"
+server="$config_dir/mcp/tellico_workers_mcp.py"
+prompt_file="$config_dir/prompts/frontier-mcp.md"
+
+model=${TELLICO_CLAUDE_MODEL:-sonnet}
+effort=${TELLICO_CLAUDE_EFFORT:-high}
+edits=0
+
+usage() {
+  cat <<'EOF'
+usage: claude-tellico [--think LEVEL] [--allow-edits] [CLAUDE_ARGS...]
+
+Starts Claude Code as the frontier lead of a Tellico team: Claude plans,
+decides, briefs and verifies, and Tellico's two Qwen workers do the reading,
+editing and test runs through the tellico_run tool. It is the Claude Code
+counterpart of "opencode-tellico --frontier", and runs on your own Claude
+Code login, so a subscription works here where it may not in OpenCode.
+
+Claude's file-editing tools are switched off, so every change goes through a
+worker; that is what keeps Claude's tokens on judgment. --allow-edits leaves
+them on for small integration fixes. Plain "claude" is not affected by any
+of this.
+
+Everything else goes to claude unchanged: a prompt, --continue, --resume,
+--model, --effort, and so on. With neither, Sonnet leads at high effort.
+
+  --think LEVEL      the workers' thinking level: off, low, medium, xhigh
+                     (default xhigh)
+
+environment:
+  TELLICO_CLAUDE_MODEL   Lead model when no --model is given. Default sonnet.
+  TELLICO_CLAUDE_EFFORT  Lead effort when no --effort is given. Default high.
+  TELLICO_WORKER_TIMEOUT Seconds one worker task may run. Default 2700.
+  TELLICO_THINK          Worker thinking level, as --think. Unset, xhigh.
+
+examples:
+  claude-tellico
+  claude-tellico 'Add retries to the uploader; the tests must pass'
+  claude-tellico --model opus --think low
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --think)
+      if [ "$#" -lt 2 ]; then
+        echo 'claude-tellico: --think requires a level' >&2
+        exit 2
+      fi
+      TELLICO_THINK=$2
+      export TELLICO_THINK
+      shift 2
+      ;;
+    --allow-edits)
+      edits=1
+      shift
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+case ${TELLICO_THINK:-} in
+  ''|off|low|medium|xhigh) ;;
+  *)
+    echo "claude-tellico: unknown thinking level '${TELLICO_THINK}'" >&2
+    echo 'Use one of: off, low, medium, xhigh' >&2
+    exit 2
+    ;;
+esac
+
+for tellico_command in claude python3; do
+  if ! command -v "$tellico_command" >/dev/null 2>&1; then
+    echo "claude-tellico: $tellico_command is not installed or not on PATH" >&2
+    exit 1
+  fi
+done
+for tellico_file in "$server" "$prompt_file" "$script_dir/opencode-tellico"; do
+  if [ ! -r "$tellico_file" ]; then
+    echo "claude-tellico: missing $tellico_file" >&2
+    echo 'Rerun install.sh --no-start from the tellico-agentic-setup repository.' >&2
+    exit 1
+  fi
+done
+# Both paths are spliced into JSON below.
+case $server$script_dir in
+  *'"'* | *'\'*)
+    echo 'claude-tellico: the install path contains a quote or backslash' >&2
+    exit 1
+    ;;
+esac
+
+# Fail here, legibly, rather than on the first worker call minutes in.
+if ! "$tunnel_command" start >/dev/null; then
+  "$tunnel_command" status >&2 || true
+  exit 1
+fi
+
+mcp_config="{\"mcpServers\":{\"tellico-workers\":{\"type\":\"stdio\",\"command\":\"python3\",\"args\":[\"-I\",\"${server}\"],\"env\":{\"TELLICO_OPENCODE_TELLICO\":\"${script_dir}/opencode-tellico\"}}}}"
+
+model_args="--model $model"
+effort_args="--effort $effort"
+for tellico_arg in "$@"; do
+  case $tellico_arg in
+    --model|--model=*) model_args= ;;
+    --effort|--effort=*) effort_args= ;;
+  esac
+done
+
+prompt=$(cat "$prompt_file")
+deny=Edit,Write,NotebookEdit
+if [ "$edits" = 1 ]; then
+  prompt="$prompt
+
+This launch overrides the above: the editing tools are available. Use them
+only for a fix of a few lines where writing the brief would cost more than
+the edit; everything larger still goes to a worker."
+  # Something to deny that is never used, so the command keeps one shape.
+  deny=NotebookEdit
+fi
+
+# --mcp-config and --disallowedTools take several values, so each is followed
+# by a single-valued option to end its list before the user's arguments.
+# $model_args and $effort_args are two words or empty, so they stay unquoted.
+# shellcheck disable=SC2086
+# The bridge tool is pre-approved: asking before every dispatch is the
+# friction this launcher exists to remove. The workers act under their own
+# OpenCode permissions either way, not Claude Code's.
+exec claude --mcp-config "$mcp_config" --disallowedTools "$deny" \
+  --allowedTools mcp__tellico-workers__tellico_run \
+  --append-system-prompt "$prompt" $model_args $effort_args "$@"

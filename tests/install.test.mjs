@@ -83,6 +83,12 @@ test("install adds a Tellico t3code instance and keeps the user's settings and O
     environment: [{ name: "TELLICO_T3CODE", value: "1", sensitive: false }],
     config: { binaryPath: f.binary },
   });
+  // A second instance whose build agent is the frontier lead.
+  assert.deepEqual(settings.providerInstances["tellico-frontier"], {
+    driver: "opencode", displayName: "Tellico Frontier", enabled: true,
+    environment: [{ name: "TELLICO_T3CODE", value: "frontier", sensitive: false }],
+    config: { binaryPath: f.binary },
+  });
   assert.match(readFileSync(join(f.home, ".config/tellico-qwen/client.env"), "utf8"), /^TELLICO_T3CODE_INSTANCE='1'$/m);
 });
 
@@ -105,6 +111,7 @@ test("--no-t3code removes the instance and is remembered; --t3code restores it",
   f.install();
   f.install(["--no-t3code"]);
   assert.equal(f.settings().providerInstances.tellico, undefined);
+  assert.equal(f.settings().providerInstances["tellico-frontier"], undefined);
   f.install();
   assert.equal(f.settings().providerInstances.tellico, undefined);
   f.install(["--t3code"]);

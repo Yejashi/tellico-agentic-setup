@@ -22,6 +22,7 @@ written to disk, so a restart does not sign phones out.
 Standard library only, like the gateway.
 """
 
+import calendar
 import hashlib
 import hmac
 import json
@@ -30,6 +31,7 @@ import os
 import queue
 import re
 import secrets
+import sqlite3
 import sys
 import threading
 import time
@@ -639,9 +641,120 @@ class Store:
                         })
 
 
+# --- frontier-lead usage (tellico-savings) ---------------------------------
+#
+# Each device's tellico-savings pushes its ledger rows here, authenticated by
+# the same gateway key, so one Grafana dashboard covers every device. Rows are
+# token counts and list-price costs per session and day -- no prompts, paths
+# or project names; session ids arrive already hashed. Upserted by (user,
+# device, key), so a resend is harmless. Kept in its own SQLite file, which
+# Grafana reads as a second data source; the relay's other state stays in
+# memory as before.
+
+MAX_USAGE_BODY = 2 * 1024 * 1024
+MAX_USAGE_RECORDS = 2000
+USAGE_KINDS = ("lead", "worker", "local", "unattributed")
+USAGE_TEXT = re.compile(r"^[A-Za-z0-9 ._:/@+-]{0,120}$")
+USAGE_DEVICE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+USAGE_KEY = re.compile(r"^[0-9a-f]{8,64}$")
+USAGE_DAY = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+USAGE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS frontier_usage (
+  user TEXT NOT NULL, device TEXT NOT NULL, key TEXT NOT NULL,
+  kind TEXT NOT NULL, harness TEXT, model TEXT, priced_at TEXT,
+  day TEXT NOT NULL, ts INTEGER NOT NULL,
+  input INTEGER, cache_read INTEGER, cache_write INTEGER, output INTEGER,
+  cost REAL, minutes REAL, lead TEXT, updated REAL,
+  PRIMARY KEY (user, device, key));
+CREATE INDEX IF NOT EXISTS frontier_usage_ts ON frontier_usage (ts);
+"""
+
+
+def _usage_count(value):
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) \
+        and 0 <= value < 1e13 and value == value else None
+
+
+def _usage_amount(value):
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) \
+        and 0 <= value < 1e7 and value == value else None
+
+
+def clean_usage_record(record):
+    """One pushed row, or None if any field is out of shape."""
+    if not isinstance(record, dict):
+        return None
+    key, kind, day = record.get("key"), record.get("kind"), record.get("day")
+    if not (isinstance(key, str) and USAGE_KEY.match(key)) or kind not in USAGE_KINDS:
+        return None
+    match = USAGE_DAY.match(day) if isinstance(day, str) else None
+    if not match:
+        return None
+    try:
+        ts = calendar.timegm(time.strptime(day, "%Y-%m-%d"))  # UTC midnight; a day bucket.
+    except (ValueError, OverflowError):
+        return None
+    texts = {}
+    for field in ("harness", "model", "priced_at"):
+        value = record.get(field) or ""
+        if not isinstance(value, str) or not USAGE_TEXT.match(value):
+            return None
+        texts[field] = value
+    lead = record.get("lead")
+    if lead is not None and not (isinstance(lead, str) and USAGE_KEY.match(lead)):
+        return None
+    counts = [_usage_count(record.get(f, 0)) for f in ("input", "cache_read", "cache_write", "output")]
+    amounts = [_usage_amount(record.get(f, 0)) for f in ("cost", "minutes")]
+    if None in counts or None in amounts:
+        return None
+    return (key, kind, texts["harness"], texts["model"], texts["priced_at"], day, ts,
+            *counts, *amounts, lead)
+
+
+class UsageStore:
+    def __init__(self, path):
+        self.path = path
+        self.lock = threading.Lock()
+        self._db = None
+
+    def _connect(self):
+        if self._db is None:
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            db = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
+            db.executescript(USAGE_SCHEMA)
+            try:
+                # Grafana reads it through its group, as it does dashboard.db.
+                os.chmod(self.path, 0o660)
+            except OSError:
+                pass
+            self._db = db
+        return self._db
+
+    def close(self):
+        with self.lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+
+    def put(self, user, device, records):
+        rows = [clean_usage_record(r) for r in records]
+        good = [r for r in rows if r is not None]
+        now = time.time()
+        with self.lock:
+            db = self._connect()
+            with db:
+                db.executemany(
+                    "INSERT OR REPLACE INTO frontier_usage (user, device, key, kind, harness, model,"
+                    " priced_at, day, ts, input, cache_read, cache_write, output, cost, minutes, lead,"
+                    " updated) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    [(user, device, *r, now) for r in good])
+        return len(good), len(rows) - len(good)
+
+
 class Relay:
-    def __init__(self, keys, tokens, web_dir, insecure_cookie=False):
+    def __init__(self, keys, tokens, web_dir, insecure_cookie=False, usage=None):
         self.keys = keys
+        self.usage = usage
         self.tokens = tokens
         self.store = Store()
         self.web_dir = web_dir
@@ -789,6 +902,8 @@ def make_handler(relay):
             rest = path[len(PREFIX) + 1:]
             if rest.startswith("agent/"):
                 self.agent_post(rest[6:])
+            elif rest == "usage":
+                self.usage_post()
             elif rest.startswith("api/"):
                 self.api_post(rest[4:])
             else:
@@ -811,6 +926,34 @@ def make_handler(relay):
                 content_type += "; charset=utf-8"
             # Revalidated each load, so an update reaches phones at once.
             self.send_bytes(200, body, content_type, cache="no-cache")
+
+        # --- tellico-savings' side -----------------------------------------
+
+        def usage_post(self):
+            name = self.bearer_user()
+            if not name:
+                self.fail(401, "Unknown or revoked key.")
+                return
+            if relay.usage is None:
+                self.fail(404, "Usage collection is off on this relay.")
+                return
+            payload = self.read_json(MAX_USAGE_BODY)
+            if payload is None:
+                return
+            device, records = payload.get("device"), payload.get("records")
+            if not (isinstance(device, str) and USAGE_DEVICE.match(device)):
+                self.fail(400, "Missing or invalid device.")
+                return
+            if not isinstance(records, list) or len(records) > MAX_USAGE_RECORDS:
+                self.fail(400, "records must be a list of at most %d." % MAX_USAGE_RECORDS)
+                return
+            try:
+                stored, rejected = relay.usage.put(name, device, records)
+            except sqlite3.Error as error:
+                log("usage store failed: %r" % (error,))
+                self.fail(503, "Usage store unavailable.")
+                return
+            self.send_json(200, {"stored": stored, "rejected": rejected})
 
         # --- the plugin's side ---------------------------------------------
 
@@ -995,7 +1138,22 @@ def main():
     insecure = os.environ.get("TELLICO_RELAY_INSECURE_COOKIE") == "1"
 
     os.makedirs(state_dir, mode=0o700, exist_ok=True)
-    relay = Relay(Keys(keys_path), Tokens(os.path.join(state_dir, "tokens")), web_dir, insecure)
+    # Beside the usage dashboard's database when that host has one, so the
+    # Grafana there can read it; "off" disables the endpoint.
+    shared = "/var/lib/tellico-dashboard"
+    default_usage = (os.path.join(shared, "frontier-usage.db") if os.access(shared, os.W_OK)
+                     else os.path.join(state_dir, "frontier-usage.db"))
+    usage_path = _env("TELLICO_RELAY_USAGE_DB", default_usage)
+    usage = None if usage_path == "off" else UsageStore(usage_path)
+    if usage is not None:
+        try:
+            # Created now, so Grafana's data source has a file to open before
+            # the first device pushes.
+            with usage.lock:
+                usage._connect()
+        except (OSError, sqlite3.Error) as error:
+            log("usage store unavailable at %s: %r" % (usage_path, error))
+    relay = Relay(Keys(keys_path), Tokens(os.path.join(state_dir, "tokens")), web_dir, insecure, usage)
     if not relay.web_files:
         log("warning: no web app found in %s" % web_dir)
 
@@ -1004,7 +1162,8 @@ def main():
 
     server = ThreadingHTTPServer((bind, port), make_handler(relay))
     server.daemon_threads = True
-    log("listening on http://%s:%d%s/ keys=%s epoch=%s" % (bind, port, PREFIX, keys_path, relay.store.epoch))
+    log("listening on http://%s:%d%s/ keys=%s epoch=%s usage=%s" % (
+        bind, port, PREFIX, keys_path, relay.store.epoch, usage_path))
     try:
         server.serve_forever()
     except KeyboardInterrupt:

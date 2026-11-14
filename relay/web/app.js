@@ -80,6 +80,7 @@ const KIND_LABEL = { tui: "Terminal", vscode: "VS Code", server: "Server" };
 
 function agentLabel(agent) {
   if (!agent) return "";
+  if (agent === "frontier-tellico") return "frontier lead";
   const m = /^(build|orchestrate)-tellico-(\d)$/.exec(agent) || /^tellico-(worker)-(\d)$/.exec(agent);
   return m ? `${m[1]} · node ${m[2]}` : agent;
 }

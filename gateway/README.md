@@ -273,9 +273,13 @@ refused rather than quietly sent somewhere.
 
 Since 2026-11-03 the cluster servers load the Qwen3.8-27B vision projector and
 take images themselves (a 1920x1080 screenshot answers in about 3 s through the
-gateway), so this is optional. `TELLICO_GATEWAY_VISION` adds one separate image model that runs on the gateway
-host itself, as `name=host:port`; on the Jetstream host that is Qwen3-VL-8B on
-CPU from `tellico-vision.service`:
+gateway), so this is optional. `TELLICO_GATEWAY_VISION` adds one separate image
+model that runs on the gateway host itself, as `name=host:port`. The Jetstream
+host ran Qwen3-VL-8B on CPU this way (`tellico-vision.service`) until
+2026-11-14, when it was retired: it held 12 GB of that host's memory for a
+model the cluster now outperforms. Its id, `qwen3-vl-8b`, is now one of the
+default `TELLICO_GATEWAY_MODEL_ALIASES`, so a client still asking for it gets
+the cluster model. To run a separate one again:
 
 ```sh
 TELLICO_GATEWAY_VISION="qwen3-vl-8b=127.0.0.1:18190"
@@ -289,8 +293,9 @@ It is served only at `/v1/chat/completions`, takes none of the cluster slots,
 and is never sent the cluster key. Requests for it queue here for up to
 `TELLICO_GATEWAY_VISION_QUEUE_TIMEOUT` seconds and then get a `429`. Measured
 2026-10-30 on a 1200x800 screenshot: 45 s for a one-sentence answer, 109 s for
-a full description, 3 s for a second question about the same image. Clients
-reach it with `bin/tellico-look`.
+a full description, 3 s for a second question about the same image.
+`bin/tellico-look` asks the cluster model by default; `TELLICO_VISION_MODEL`
+points it at a separate one.
 
 ## Giving someone the full OpenCode setup
 
@@ -343,7 +348,7 @@ scripted caller does not.
 | `TELLICO_GATEWAY_MODEL_ALIASES` | `qwen3.6-35b-a3b qwen3.8-27b` | Old ids that still route to it, space-separated |
 | `TELLICO_GATEWAY_CONTEXT` | from `opencode.json` | Context advertised on `/v1/models` |
 | `TELLICO_GATEWAY_MULTIMODAL` | `1` | `1` lists the cluster models with `"multimodal"` capability on `/v1/models`; `0` once the servers stop loading a vision projector |
-| `TELLICO_GATEWAY_VISION` | empty | `name=host:port` of a vision model on this host; empty for none |
+| `TELLICO_GATEWAY_VISION` | empty | `name=host:port` of a separate vision model on this host; empty for none |
 | `TELLICO_GATEWAY_VISION_CONTEXT` | `8192` | Its context, advertised on `/v1/models` |
 | `TELLICO_GATEWAY_VISION_PARALLEL` | `1` | Requests sent to it at once |
 | `TELLICO_GATEWAY_VISION_QUEUE_TIMEOUT` | `300` | Seconds a request waits for it before `429` |

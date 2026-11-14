@@ -36,12 +36,17 @@ if [ -f "$t3code_settings" ] && [ -r "$script_dir/lib/checks.sh" ]; then
   . "$script_dir/lib/checks.sh"
   tellico_t3code_instance remove "$t3code_settings" "$bin_dir/opencode-tellico" ||
     echo "Could not edit $t3code_settings; remove its \"tellico\" provider by hand." >&2
+  tellico_t3code_instance remove "$t3code_settings" "$bin_dir/opencode-tellico" tellico-frontier ||
+    echo "Could not edit $t3code_settings; remove its \"tellico-frontier\" provider by hand." >&2
 fi
 
 rm -f \
   "$bin_dir/opencode-tellico" \
   "$bin_dir/pi-tellico" \
   "$bin_dir/crush-tellico" \
+  "$bin_dir/claude-tellico" \
+  "$bin_dir/codex-tellico" \
+  "$bin_dir/tellico-savings" \
   "$bin_dir/hermes-tellico" \
   "$bin_dir/tellico-qwen-tunnel" \
   "$bin_dir/tellico-look" \
@@ -52,6 +57,10 @@ rm -f \
   "$config_dir/prompts/orchestrate.md" \
   "$config_dir/prompts/worker.md" \
   "$config_dir/prompts/build.md" \
+  "$config_dir/prompts/frontier.md" \
+  "$config_dir/prompts/frontier-mcp.md" \
+  "$config_dir/mcp/tellico_workers_mcp.py" \
+  "$config_dir/savings/tellico_savings.py" \
   "$config_dir/lib/checks.sh" \
   "$config_dir/tui.json" \
   "$config_dir/plugins/secret-guard.js" \
@@ -88,6 +97,8 @@ rm -f \
   "$config_dir/plugins/loop-guard/package.json" \
   "$config_dir/plugins/disk-guard/index.js" \
   "$config_dir/plugins/disk-guard/package.json" \
+  "$config_dir/plugins/frontier-guard/index.js" \
+  "$config_dir/plugins/frontier-guard/package.json" \
   "$bin_dir/tellico-relay" \
   "$relay_lib/tellico_relay.py" \
   "$systemd_dir/$relay_unit" \
@@ -99,7 +110,7 @@ rm -f \
   "$config_dir/magic-context.jsonc"
 
 rm -rf "$relay_lib/web"
-rmdir "$relay_lib" "$config_dir/plugins/remote-control" "$config_dir/plugins/loop-guard" "$config_dir/plugins/disk-guard" 2>/dev/null || true
+rmdir "$relay_lib" "$config_dir/plugins/remote-control" "$config_dir/plugins/loop-guard" "$config_dir/plugins/disk-guard" "$config_dir/plugins/frontier-guard" 2>/dev/null || true
 
 # install.sh pointed Magic Context's user-level config path at the copy above
 # with a symlink. Remove only a symlink, and only ours; a file of the user's
@@ -136,6 +147,8 @@ fi
 rm -rf "$lib_dir/__pycache__"
 rmdir "$lib_dir" 2>/dev/null || true
 rmdir "$config_dir/prompts" 2>/dev/null || true
+rmdir "$config_dir/mcp" 2>/dev/null || true
+rmdir "$config_dir/savings" 2>/dev/null || true
 rmdir "$config_dir/lib" 2>/dev/null || true
 rmdir "$config_dir/plugins/tui" 2>/dev/null || true
 rmdir "$config_dir/plugins/tui-v2/subagents" 2>/dev/null || true

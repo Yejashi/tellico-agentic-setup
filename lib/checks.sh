@@ -935,6 +935,10 @@ TELLICO_INSTALLED_COPIES='lib/checks.sh
 prompts/orchestrate.md
 prompts/worker.md
 prompts/build.md
+prompts/frontier.md
+prompts/frontier-mcp.md
+mcp/tellico_workers_mcp.py
+savings/tellico_savings.py
 plugins/secret-guard/index.js
 plugins/secret-guard/package.json
 plugins/dispatch-balance/index.js
@@ -943,6 +947,8 @@ plugins/compaction-guard/index.js
 plugins/compaction-guard/package.json
 plugins/disk-guard/index.js
 plugins/disk-guard/package.json
+plugins/frontier-guard/index.js
+plugins/frontier-guard/package.json
 plugins/remote-control/index.js
 plugins/remote-control/protocol.js
 plugins/remote-control/package.json
@@ -962,6 +968,9 @@ plugins/tui-v2/subagents/package.json'
 
 # Commands installed into the PATH directory rather than the config directory.
 TELLICO_INSTALLED_COMMANDS='opencode-tellico
+claude-tellico
+codex-tellico
+tellico-savings
 pi-tellico
 crush-tellico
 hermes-tellico
@@ -1245,9 +1254,9 @@ tellico_check_gateway() {
 # a "tellico" instance of another driver, 0 otherwise.
 tellico_t3code_instance() {
   command -v python3 >/dev/null 2>&1 || return 2
-  python3 - "$1" "$2" "$3" <<'TELLICO_PY'
+  python3 - "$1" "$2" "$3" "${4:-tellico}" "${5:-Tellico}" "${6:-1}" <<'TELLICO_PY'
 import json, os, sys
-action, path, binary = sys.argv[1:4]
+action, path, binary, name, display, mode = sys.argv[1:7]
 try:
     with open(path, encoding="utf-8") as handle:
         settings = json.load(handle)
@@ -1260,24 +1269,24 @@ except ValueError:
 if not isinstance(settings, dict) or not isinstance(settings.get("providerInstances", {}), dict):
     sys.exit(1)
 instances = settings.setdefault("providerInstances", {})
-current = instances.get("tellico")
+current = instances.get(name)
 if current is not None and (not isinstance(current, dict) or current.get("driver") != "opencode"):
     sys.exit(1)
 if action == "remove":
     if current is None or (current.get("config") or {}).get("binaryPath") != binary:
         sys.exit(0)
-    del instances["tellico"]
+    del instances[name]
 else:
     instance = dict(current or {})
     instance["driver"] = "opencode"
-    instance.setdefault("displayName", "Tellico")
+    instance.setdefault("displayName", display)
     instance.setdefault("enabled", True)
     environment = [variable for variable in instance.get("environment", [])
                    if isinstance(variable, dict) and variable.get("name") != "TELLICO_T3CODE"]
-    environment.append({"name": "TELLICO_T3CODE", "value": "1", "sensitive": False})
+    environment.append({"name": "TELLICO_T3CODE", "value": mode, "sensitive": False})
     instance["environment"] = environment
     instance["config"] = dict(instance.get("config") or {}, binaryPath=binary)
-    instances["tellico"] = instance
+    instances[name] = instance
 os.makedirs(os.path.dirname(path), exist_ok=True)
 # Rewritten in place rather than renamed over, so t3code's watch on the path
 # keeps the same file.

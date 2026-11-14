@@ -1,0 +1,862 @@
+{
+ "uid": "tellico-savings",
+ "title": "Frontier savings",
+ "description": "What the frontier lead cost across every device, and what the Qwen workers saved.",
+ "tags": [
+  "tellico"
+ ],
+ "timezone": "browser",
+ "editable": false,
+ "graphTooltip": 1,
+ "time": {
+  "from": "now-30d",
+  "to": "now"
+ },
+ "refresh": "5m",
+ "schemaVersion": 39,
+ "templating": {
+  "list": [
+   {
+    "name": "user",
+    "label": "User",
+    "type": "query",
+    "datasource": {
+     "type": "frser-sqlite-datasource",
+     "uid": "tellico-usage"
+    },
+    "query": {
+     "rawQueryText": "SELECT DISTINCT user FROM frontier_usage ORDER BY 1",
+     "queryText": "SELECT DISTINCT user FROM frontier_usage ORDER BY 1",
+     "queryType": "table"
+    },
+    "definition": "SELECT DISTINCT user FROM frontier_usage ORDER BY 1",
+    "refresh": 2,
+    "multi": true,
+    "includeAll": true,
+    "current": {
+     "selected": true,
+     "text": [
+      "All"
+     ],
+     "value": [
+      "$__all"
+     ]
+    },
+    "sort": 1
+   },
+   {
+    "name": "device",
+    "label": "Device",
+    "type": "query",
+    "datasource": {
+     "type": "frser-sqlite-datasource",
+     "uid": "tellico-usage"
+    },
+    "query": {
+     "rawQueryText": "SELECT DISTINCT device FROM frontier_usage ORDER BY 1",
+     "queryText": "SELECT DISTINCT device FROM frontier_usage ORDER BY 1",
+     "queryType": "table"
+    },
+    "definition": "SELECT DISTINCT device FROM frontier_usage ORDER BY 1",
+    "refresh": 2,
+    "multi": true,
+    "includeAll": true,
+    "current": {
+     "selected": true,
+     "text": [
+      "All"
+     ],
+     "value": [
+      "$__all"
+     ]
+    },
+    "sort": 1
+   }
+  ]
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "stat",
+   "title": "Saved by the Qwen workers",
+   "description": "The workers' tokens priced at their lead's model: what the lead would have paid to do that work itself. An estimate, not a measured comparison.",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT SUM(CASE WHEN kind = 'worker' THEN cost END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "rawQueryText": "SELECT SUM(CASE WHEN kind = 'worker' THEN cost END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "currencyUSD",
+     "decimals": 2
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 2,
+   "type": "stat",
+   "title": "Actual frontier spend",
+   "description": "The frontier lead's own tokens at its model's list price. On a Claude or ChatGPT plan, read it as plan usage.",
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT SUM(CASE WHEN kind = 'lead' THEN cost END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "rawQueryText": "SELECT SUM(CASE WHEN kind = 'lead' THEN cost END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "currencyUSD",
+     "decimals": 2
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Frontier only, estimated",
+   "description": "Actual spend plus the workers' tokens at the lead's prices.",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT SUM(CASE WHEN kind IN ('lead', 'worker') THEN cost END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "rawQueryText": "SELECT SUM(CASE WHEN kind IN ('lead', 'worker') THEN cost END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "currencyUSD",
+     "decimals": 2
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Share saved",
+   "description": "",
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT SUM(CASE WHEN kind = 'worker' THEN cost END) / NULLIF(SUM(CASE WHEN kind IN ('lead', 'worker') THEN cost END), 0) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "rawQueryText": "SELECT SUM(CASE WHEN kind = 'worker' THEN cost END) / NULLIF(SUM(CASE WHEN kind IN ('lead', 'worker') THEN cost END), 0) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "percentunit",
+     "decimals": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "Frontier tokens",
+   "description": "Input (fresh, cache read and cache write) plus output tokens of the frontier lead.",
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 6,
+    "h": 3
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT SUM(CASE WHEN kind = 'lead' THEN (input + cache_read + cache_write + output) END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "rawQueryText": "SELECT SUM(CASE WHEN kind = 'lead' THEN (input + cache_read + cache_write + output) END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "short",
+     "decimals": 1
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 6,
+   "type": "stat",
+   "title": "Worker tokens",
+   "description": "",
+   "gridPos": {
+    "x": 6,
+    "y": 4,
+    "w": 6,
+    "h": 3
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT SUM(CASE WHEN kind = 'worker' THEN (input + cache_read + cache_write + output) END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "rawQueryText": "SELECT SUM(CASE WHEN kind = 'worker' THEN (input + cache_read + cache_write + output) END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "short",
+     "decimals": 1
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 7,
+   "type": "stat",
+   "title": "Worker tasks",
+   "description": "",
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 6,
+    "h": 3
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT COUNT(DISTINCT CASE WHEN kind = 'worker' THEN key END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "rawQueryText": "SELECT COUNT(DISTINCT CASE WHEN kind = 'worker' THEN key END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "none",
+     "decimals": 0
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 8,
+   "type": "stat",
+   "title": "All-local sessions, at reference prices",
+   "description": "build-tellico and orchestrate-tellico sessions with no frontier model, priced at the reference model (Sonnet unless tellico-savings --reference says otherwise).",
+   "gridPos": {
+    "x": 18,
+    "y": 4,
+    "w": 6,
+    "h": 3
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT SUM(CASE WHEN kind = 'local' THEN cost END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "rawQueryText": "SELECT SUM(CASE WHEN kind = 'local' THEN cost END) AS value FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote})",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "none",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "textMode": "value"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "fixed",
+      "fixedColor": "text"
+     },
+     "unit": "currencyUSD",
+     "decimals": 2
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 9,
+   "type": "timeseries",
+   "title": "Per day: actual frontier spend vs. frontier only",
+   "description": "The gap between the two bars is what the workers saved that day.",
+   "gridPos": {
+    "x": 0,
+    "y": 7,
+    "w": 24,
+    "h": 9
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT ts AS time, SUM(CASE WHEN kind = 'lead' THEN cost ELSE 0 END) AS \"Actual frontier spend\", SUM(CASE WHEN kind IN ('lead', 'worker') THEN cost ELSE 0 END) AS \"Frontier only, estimated\" FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote}) GROUP BY ts ORDER BY ts",
+     "rawQueryText": "SELECT ts AS time, SUM(CASE WHEN kind = 'lead' THEN cost ELSE 0 END) AS \"Actual frontier spend\", SUM(CASE WHEN kind IN ('lead', 'worker') THEN cost ELSE 0 END) AS \"Frontier only, estimated\" FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote}) GROUP BY ts ORDER BY ts",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "drawStyle": "bars",
+      "fillOpacity": 85,
+      "lineWidth": 1,
+      "barAlignment": 0,
+      "axisSoftMin": 0,
+      "showPoints": "never"
+     },
+     "color": {
+      "mode": "palette-classic"
+     },
+     "unit": "currencyUSD",
+     "decimals": 2
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Actual frontier spend"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#2a78d6"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Frontier only, estimated"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#eb6834"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 10,
+   "type": "table",
+   "title": "By device",
+   "description": "",
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT device AS Device, SUM(CASE WHEN kind = 'lead' THEN cost END) AS Actual, SUM(CASE WHEN kind = 'worker' THEN cost END) AS Saved, SUM(CASE WHEN kind = 'lead' THEN (input + cache_read + cache_write + output) END) AS \"Frontier tokens\", SUM(CASE WHEN kind = 'worker' THEN (input + cache_read + cache_write + output) END) AS \"Worker tokens\", COUNT(DISTINCT CASE WHEN kind = 'worker' THEN key END) AS \"Worker tasks\" FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote}) GROUP BY device ORDER BY Saved DESC",
+     "rawQueryText": "SELECT device AS Device, SUM(CASE WHEN kind = 'lead' THEN cost END) AS Actual, SUM(CASE WHEN kind = 'worker' THEN cost END) AS Saved, SUM(CASE WHEN kind = 'lead' THEN (input + cache_read + cache_write + output) END) AS \"Frontier tokens\", SUM(CASE WHEN kind = 'worker' THEN (input + cache_read + cache_write + output) END) AS \"Worker tokens\", COUNT(DISTINCT CASE WHEN kind = 'worker' THEN key END) AS \"Worker tasks\" FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote}) GROUP BY device ORDER BY Saved DESC",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {},
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "Actual|Saved"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "currencyUSD"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": ".*tokens"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "short"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 11,
+   "type": "table",
+   "title": "By lead and model",
+   "description": "",
+   "gridPos": {
+    "x": 12,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT harness AS Lead, priced_at AS Model, SUM(CASE WHEN kind = 'lead' THEN cost END) AS Actual, SUM(CASE WHEN kind = 'worker' THEN cost END) AS Saved, SUM(CASE WHEN kind = 'lead' THEN (input + cache_read + cache_write + output) END) AS \"Frontier tokens\" FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote}) AND kind IN ('lead', 'worker') AND harness != 'unattributed' GROUP BY harness, priced_at ORDER BY Actual DESC",
+     "rawQueryText": "SELECT harness AS Lead, priced_at AS Model, SUM(CASE WHEN kind = 'lead' THEN cost END) AS Actual, SUM(CASE WHEN kind = 'worker' THEN cost END) AS Saved, SUM(CASE WHEN kind = 'lead' THEN (input + cache_read + cache_write + output) END) AS \"Frontier tokens\" FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote}) AND kind IN ('lead', 'worker') AND harness != 'unattributed' GROUP BY harness, priced_at ORDER BY Actual DESC",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {},
+   "fieldConfig": {
+    "defaults": {
+     "custom": {},
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "Actual|Saved"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "currencyUSD"
+       },
+       {
+        "id": "decimals",
+        "value": 2
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Frontier tokens"
+      },
+      "properties": [
+       {
+        "id": "unit",
+        "value": "short"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 12,
+   "type": "timeseries",
+   "title": "Tokens per day",
+   "description": "Where the tokens went: the metered frontier lead, or the free local workers.",
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 24,
+    "h": 8
+   },
+   "datasource": {
+    "type": "frser-sqlite-datasource",
+    "uid": "tellico-usage"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "frser-sqlite-datasource",
+      "uid": "tellico-usage"
+     },
+     "queryType": "table",
+     "queryText": "SELECT ts AS time, SUM(CASE WHEN kind = 'lead' THEN (input + cache_read + cache_write + output) ELSE 0 END) AS \"Frontier lead\", SUM(CASE WHEN kind = 'worker' THEN (input + cache_read + cache_write + output) ELSE 0 END) AS \"Qwen workers\" FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote}) GROUP BY ts ORDER BY ts",
+     "rawQueryText": "SELECT ts AS time, SUM(CASE WHEN kind = 'lead' THEN (input + cache_read + cache_write + output) ELSE 0 END) AS \"Frontier lead\", SUM(CASE WHEN kind = 'worker' THEN (input + cache_read + cache_write + output) ELSE 0 END) AS \"Qwen workers\" FROM frontier_usage WHERE ts >= $__from / 1000 AND ts < $__to / 1000 AND user IN (${user:singlequote}) AND device IN (${device:singlequote}) GROUP BY ts ORDER BY ts",
+     "timeColumns": [
+      "time"
+     ]
+    }
+   ],
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "drawStyle": "bars",
+      "fillOpacity": 85,
+      "lineWidth": 1,
+      "axisSoftMin": 0,
+      "showPoints": "never"
+     },
+     "color": {
+      "mode": "palette-classic"
+     },
+     "unit": "short"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Frontier lead"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#2a78d6"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Qwen workers"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#eb6834"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": 13,
+   "type": "text",
+   "title": "How this is estimated",
+   "gridPos": {
+    "x": 0,
+    "y": 32,
+    "w": 24,
+    "h": 5
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "Each device's `tellico-savings` reads its own Claude Code transcripts, Codex rollouts and OpenCode database and pushes per-session, per-day totals here with its gateway key: token counts and list-price costs only, session ids hashed. **Actual** is the frontier lead's own tokens at its model's list price (models.dev). **Frontier only** adds the workers' tokens at that same model's prices, keeping their cached/uncached split. It is an estimate, not a measured comparison: the frontier model would not have taken exactly the workers' steps, tokenizers differ, and the lead's coordination overhead counts as spent in both. Days are the device's local dates."
+   }
+  }
+ ]
+}

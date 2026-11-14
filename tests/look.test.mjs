@@ -63,7 +63,7 @@ test("asks the gateway's vision model about the image and prints the answer", as
   const [sent] = g.seen;
   assert.equal(sent.url, "/v1/chat/completions");
   assert.equal(sent.auth, "Bearer sk-tellico-device");
-  assert.equal(sent.body.model, "qwen3-vl-8b");
+  assert.equal(sent.body.model, "qwen3.8-27b-gsq-iq3s");
   const [picture, text] = sent.body.messages[0].content;
   assert.equal(picture.image_url.url, "data:image/png;base64," + readFileSync(d.image).toString("base64"));
   assert.equal(text.text, "What colour is it?");

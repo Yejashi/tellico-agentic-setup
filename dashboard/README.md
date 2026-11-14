@@ -44,6 +44,17 @@ JSON, under `http://127.0.0.1:4101/monitor/api/`:
 | `usage?range=24h` | Per-user totals and percentiles, reply endings, tokens per day, hour-of-week activity |
 | `recent` | The last 100 requests and 20 rejections, and all-time totals |
 
+## Frontier savings
+
+A second Grafana dashboard, **Frontier savings**
+(`grafana/build_savings_dashboard.py`, written to `tellico-savings.json`),
+reads the relay's `frontier-usage.db` through a second data source,
+`tellico-usage`. Every client's `tellico-savings` pushes its rows there; see
+"Frontier-lead usage" in `relay/README.md`. `grafana/install-grafana.sh`
+installs both dashboards and both data sources. Rebuild the JSON after
+changing a panel; `tests/savings_test.py` runs every panel's SQL against the
+relay's schema.
+
 ## Where the numbers come from
 
 - **llama.cpp's `/metrics`, `/slots` and `/props`** on each node, every 2 s.

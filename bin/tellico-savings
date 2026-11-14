@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+
+config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
+state_home=${XDG_STATE_HOME:-"$HOME/.local/state"}
+script="$config_home/tellico-qwen/savings/tellico_savings.py"
+dashboard="$state_home/tellico-qwen/savings.html"
+
+usage() {
+  cat <<'USAGE'
+usage: tellico-savings [WINDOW] [--json] [--html PATH] [--reference P/M]
+       tellico-savings dashboard [WINDOW]
+
+What the frontier lead (claude-tellico, codex-tellico, frontier-tellico) cost,
+what the same work would have cost on the frontier model alone, and the
+difference the Qwen workers made. WINDOW is 24h, 7d, 30d (the default) or all.
+
+"dashboard" writes an HTML page to ~/.local/state/tellico-qwen/savings.html
+and opens it. Each run also brings the ledger beside it up to date, so the
+history outlives Claude Code's and Codex's own transcripts; claude-tellico
+and codex-tellico refresh it whenever a session starts.
+
+Prices are list prices from models.dev. On a Claude or ChatGPT plan, read the
+dollars as plan usage. The frontier-only figure is an estimate -- the workers'
+tokens at the lead's prices -- not a measured comparison.
+USAGE
+}
+
+case ${1:-} in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+esac
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo 'tellico-savings: python3 is not installed or not on PATH' >&2
+  exit 1
+fi
+if [ ! -r "$script" ]; then
+  echo "tellico-savings: missing $script" >&2
+  echo 'Rerun install.sh --no-start from the tellico-agentic-setup repository.' >&2
+  exit 1
+fi
+
+if [ "${1:-}" = dashboard ]; then
+  shift
+  mkdir -p "$(dirname "$dashboard")"
+  python3 -I "$script" "$@" --html "$dashboard"
+  for opener in xdg-open open; do
+    if command -v "$opener" >/dev/null 2>&1; then
+      "$opener" "$dashboard" >/dev/null 2>&1 &
+      exit 0
+    fi
+  done
+  exit 0
+fi
+
+exec python3 -I "$script" "$@"

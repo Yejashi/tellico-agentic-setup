@@ -163,5 +163,30 @@ class ParseVision(unittest.TestCase):
                 G.parse_vision(spec)
 
 
+
+class RetiredVisionNameTest(unittest.TestCase):
+    """qwen3-vl-8b, the CPU model retired on 2026-11-14, is a default alias of
+    the cluster model; a host still running a separate model under that name
+    keeps it, and the gateway still starts."""
+
+    def test_a_configured_vision_model_reclaims_its_name(self):
+        self.assertIn("qwen3-vl-8b", G.MODEL_ALIASES)
+        self.assertEqual(G.VISION_ROUTE[0], "qwen3-vl-8b")
+        for route in ("qwen3-vl-8b", "qwen3-vl-8b-node0", "qwen3-vl-8b-node1"):
+            self.assertNotIn(route, G.MODEL_ROUTES)
+        self.assertIn("qwen3.8-27b-node1", G.MODEL_ROUTES)
+
+    def test_without_one_the_name_reaches_the_cluster_model(self):
+        spec = importlib.util.spec_from_file_location(
+            "tellico_gateway_plain", os.path.join(ROOT, "gateway", "tellico_gateway.py"))
+        plain = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(plain)
+        self.assertIsNone(plain.VISION_ROUTE)
+        self.assertEqual(plain.MODEL_ROUTES["qwen3-vl-8b"], plain.ALL_LABELS)
+
+    def test_the_cluster_model_name_itself_is_still_refused(self):
+        with self.assertRaises(SystemExit):
+            G.parse_vision("%s=127.0.0.1:1" % G.MODEL)
+
 if __name__ == "__main__":
     unittest.main()

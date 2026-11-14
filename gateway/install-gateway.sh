@@ -106,7 +106,7 @@ bind=${want_bind:-${TELLICO_GATEWAY_BIND:-127.0.0.1}}
 port=${want_port:-${TELLICO_GATEWAY_PORT:-4000}}
 inflight=${want_inflight:-${TELLICO_GATEWAY_MAX_INFLIGHT:-3}}
 model=${TELLICO_GATEWAY_MODEL:-qwen3.8-27b-gsq-iq3s}
-model_aliases=${TELLICO_GATEWAY_MODEL_ALIASES-qwen3.6-35b-a3b qwen3.8-27b}
+model_aliases=${TELLICO_GATEWAY_MODEL_ALIASES-qwen3.6-35b-a3b qwen3.8-27b qwen3-vl-8b}
 
 case $port in ''|*[!0-9]*) fail "--port must be a number, got '$port'" ;; esac
 case $inflight in ''|*[!0-9]*) fail "--max-inflight must be a number" ;; esac

@@ -89,7 +89,9 @@ DRAIN_EVERY = _env_int("TELLICO_GATEWAY_DRAIN_EVERY", 60)
 MODEL = _env("TELLICO_GATEWAY_MODEL", "qwen3.8-27b-gsq-iq3s")
 # Earlier model ids that still route to MODEL, so a client configured before a
 # model swap keeps working instead of getting a 404. Space-separated.
-MODEL_ALIASES = _env("TELLICO_GATEWAY_MODEL_ALIASES", "qwen3.6-35b-a3b qwen3.8-27b").split()
+# qwen3-vl-8b was the CPU vision model retired from the Jetstream host on
+# 2026-11-14; MODEL reads images itself, so that name now goes to it.
+MODEL_ALIASES = _env("TELLICO_GATEWAY_MODEL_ALIASES", "qwen3.6-35b-a3b qwen3.8-27b qwen3-vl-8b").split()
 
 # Live state for tellico-gateway monitor. A file rather than an HTTP endpoint
 # because the port is published to the internet and this carries user names.
@@ -554,8 +556,13 @@ def parse_vision(spec):
     host, _, port = address.rpartition(":")
     if not (name and host and port.isdigit()):
         raise SystemExit("tellico-gateway: bad TELLICO_GATEWAY_VISION: %r" % spec)
-    if name in MODEL_ROUTES:
+    if name == MODEL or name.startswith(MODEL + "-"):
         raise SystemExit("tellico-gateway: vision model %r is also a cluster model" % name)
+    # An alias of the same name gives way: qwen3-vl-8b is a default alias
+    # (the retired CPU model's id), and a host that still runs a separate
+    # model under that name must keep reaching it, not stop starting.
+    for route in [name] + ["%s-%s" % (name, label) for label in ALL_LABELS]:
+        MODEL_ROUTES.pop(route, None)
     return name, host, int(port)
 
 
