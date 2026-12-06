@@ -218,6 +218,13 @@ all of them.
   itself; delegate substantial independent units only when it helps finish
   correctly. Keep exact write scopes and one shared build/Git owner. Idle
   workers are acceptable. Optimize verified completion time, not occupied slots.
+- **OpenCode 2.4.4 runs every subagent in the background** (observed
+  2026-12-06): the `subagent` tool has no `background` argument, returns at
+  once with "The subagent is working in the background", and the report
+  arrives later as a `<background-result>` message; calling it again with a
+  `sessionID` steers a running worker. `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`
+  no longer changes that. The frontier lead handled it well in a real
+  session; the foreground history below applies to earlier releases.
 - Dispatch is foreground by default (since 2026-10-14): a tool-call batch
   blocks the lead until every worker in it has reported. Background dispatch
   (`TELLICO_BACKGROUND_SUBAGENTS=1`, interactive only) permits overlap, but
@@ -272,15 +279,17 @@ all of them.
   what OpenCode forwards. The leads declare `variant: medium` in
   `config/opencode.json`, so that is the default without relying on the
   cluster's `--reasoning-effort medium` server flag. The workers think at
-  xhigh (the user's choice, 2026-11-14) and deliberately declare **no**
-  installed variant. Measured on 2.2.5 (recording endpoints, a stand-in
+  medium (the user's choice on 2026-12-06, xhigh before: a worker executes a
+  brief the frontier lead has thought through, and one handed an open
+  question spent seven capped 8k-token thinks in a row on it) and
+  deliberately declare **no** installed variant. Measured on 2.2.5 (recording endpoints, a stand-in
   lead dispatching a worker): an installed agent variant is applied to that
   agent's sessions and outranks the per-launch provider `extraBody`, while
   a per-launch agent `variant` is dropped ("omitted unsupported legacy model
   variant"). With an installed `xhigh`, `--think low` and
   `TELLICO_WORKER_THINK=low` never reached a dispatched worker; with none,
   the launcher's per-launch worker-provider `extraBody` carries the level
-  (default xhigh) and both settings work. A `run --agent tellico-worker-N`
+  (default medium) and both settings work. A `run --agent tellico-worker-N`
   gets `--model tellico-N-worker/<model>#<level>` instead, which also keeps
   it on the worker provider and its `X-Tellico-Role: worker` header (the
   launcher's own `--model` used to send it to the lead provider). OpenCode
@@ -389,6 +398,9 @@ all of them.
   `chat_template_kwargs.preserve_thinking: false` (earlier turns' thinking
   dropped; the current turn's tool steps keep theirs, checked with
   `/apply-template`) and the work model sends `reasoning_budget_tokens: 8192`
+  (4096 on the two worker providers, since 2026-12-06; a request's cap
+  below the server's own 8192 is honoured -- 300 through the gateway ended
+  the think at ~290 tokens with the message)
   with a `reasoning_budget_message`, after which the server ends the think
   and the model acts (10/10 forced endings still made the correct edit; p99
   of real steps is ~10k chars, the rest were loops). Field names are from the
@@ -441,7 +453,8 @@ all of them.
   also delegate. Both
   list tools explicitly rather than blanket allow, retaining OpenCode's
   external-directory behavior. Primaries default to 200 steps; `--steps`
-  extends both, while workers remain bounded at 200. Repository-specific
+  extends both, while workers remain bounded at 60 (200 until 2026-12-06:
+  a worker unit is small, and at the limit OpenCode makes it report). Repository-specific
   instructions can still restrict checks or Git to a worker. Do not override
   those by changing the client permission configuration alone.
   Always-on prompts cost context each turn: keep them concise, honor the
@@ -450,9 +463,14 @@ all of them.
   required pass on the final tree; repeat after affected edits/failures, or
   when the repository requires it. Verify acceptance boundaries, not just
   that a command or worker returned successfully.
-- **Frontier lead.** A hosted model plans, briefs, verifies and integrates;
-  the Qwen workers do the volume. Background and measurements:
-  `docs/frontier-lead.md`. It is `frontier-tellico` in OpenCode, on OpenAI's
+- **Frontier lead.** A hosted model works as a full agent -- reads, edits,
+  runs things -- and uses the two Qwen workers as assistants whenever they
+  make it faster or keep its context clear: parallel units, reading volume,
+  mechanical edits, long checks. Since 2026-12-06 the premise is a stronger
+  agent, not frontier savings; savings are a by-product (the user's call,
+  after an enforced-delegation design left the lead unable to make a
+  three-line fix and the workers grinding on questions it could answer).
+  Background and measurements: `docs/frontier-lead.md`. It is `frontier-tellico` in OpenCode, on OpenAI's
   GPT-6.1 Terra (Sol the alternative) through a ChatGPT sign-in, which OpenAI
   allows in OpenCode (2.2.5 has it built in). The user chose this on
   2026-11-14 over Claude models, whose subscription Anthropic allows only in
@@ -464,9 +482,9 @@ all of them.
   - `frontier-tellico` in `config/opencode.json`. Always defined, so `tab`
     reaches it; `--frontier` opens on it and `--frontier-model` /
     `TELLICO_FRONTIER_MODEL` repoint it per launch (`frontier_default` in
-    the launcher must equal the config's model; a test checks). `edit` is
-    denied: a frontier lead allowed to delegate measurably did not. A
-    config-defined agent whose provider has no credential does not disturb
+    the launcher must equal the config's model; a test checks). It has the
+    Qwen orchestrator's permissions, `edit` included; `task` reaches only
+    the two workers. A config-defined agent whose provider has no credential does not disturb
     other sessions (verified on 2.2.5).
   - **Reasoning effort** (`TELLICO_FRONTIER_EFFORT`, default `high`) is a
     model-level `options.reasoningEffort` on the OpenAI models in the
@@ -490,14 +508,11 @@ all of them.
     sign-in's "openai"), plus the model given explicitly.
   - **Permission precedence, measured on 2.2.5 (2026-11-14):** a session's
     own rules beat an agent's. t3code writes `*: allow` for full access and
-    `edit: allow` for auto-accept, and with either the frontier lead's
-    `write` went through despite its agent-level `edit: deny` (a scripted
-    stand-in model made the call against a real server). Without session
-    rules the deny holds. So `plugins/frontier-guard` blocks write-type
-    tools at execution time for a session whose agent is `frontier-tellico`,
-    or `build` under `TELLICO_T3CODE=frontier`; it looks the agent up with
-    `session.get` and lets the call through on any failure. OpenCode 2
-    lists denied tools to the model anyway; the refusal comes at call time.
+    `edit: allow` for auto-accept, and with either an agent-level `edit:
+    deny` was overridden. This is why the removed `plugins/frontier-guard`
+    existed; `install.sh` deletes its installed copy. Any future per-agent
+    restriction that must hold under t3code needs execution-time
+    enforcement, not config alone.
   - t3code gets a second OpenCode instance, `tellico-frontier`
     (`TELLICO_T3CODE=frontier`), whose `build` is the frontier lead. t3code
     sends the picker's model with every prompt; the launcher makes the

@@ -20,7 +20,7 @@ function createTracker() {
   const lead = process.env.TELLICO_LEAD_NODE;
   const modeLine = background
     ? "Dispatch mode: background is enabled. Use background: true only if the tool supports it; a dispatch return is an acknowledgement, not worker completion. Collect completion reports for every required task. Idle workers are acceptable."
-    : "Dispatch mode: foreground. Omit background (or set false if supported); collect all worker reports before finishing. Idle workers are acceptable.";
+    : "Dispatch mode: foreground. Omit background (or set false if supported); collect all worker reports before finishing. If a dispatch still returns at once with an acknowledgement (OpenCode 2.4 runs every subagent in the background), the report arrives later as a message: keep working meanwhile. Idle workers are acceptable.";
 
   function trace(record) {
     if (!tracing) return;

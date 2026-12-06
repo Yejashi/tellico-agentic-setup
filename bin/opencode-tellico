@@ -10,7 +10,7 @@ tunnel_command="$script_dir/tellico-qwen-tunnel"
 
 node=
 think=${TELLICO_THINK:-}
-worker_think=${TELLICO_WORKER_THINK:-xhigh}
+worker_think=${TELLICO_WORKER_THINK:-medium}
 solo=${TELLICO_SOLO:-1}
 frontier=${TELLICO_FRONTIER:-0}
 frontier_model=${TELLICO_FRONTIER_MODEL:-}
@@ -49,10 +49,10 @@ switch for build-tellico, is still accepted.
 
 --frontier opens on frontier-tellico: a lead on a hosted frontier model
 (openai/gpt-6.1-terra at high reasoning effort, unless --frontier-model,
-TELLICO_FRONTIER_MODEL or TELLICO_FRONTIER_EFFORT say otherwise) that plans,
-briefs the two Qwen workers, checks their work and integrates it, but edits
-nothing itself, so the metered model spends its tokens on judgment and the
-local workers do the reading and editing. It is always defined, so "tab"
+TELLICO_FRONTIER_MODEL or TELLICO_FRONTIER_EFFORT say otherwise) that works
+as a full agent and hands units to the two Qwen workers whenever they make it
+faster or keep its context clear: parallel work, reading volume, mechanical
+edits, long checks. It is always defined, so "tab"
 reaches it in any session. Sign in once with "opencode auth login", OpenAI,
 ChatGPT: a ChatGPT plan works here. Its context is held to the workers' 128k
 so that compaction, which runs on Qwen, fits.
@@ -73,8 +73,8 @@ work agent to medium. There are three ways to change it:
 
   off      no reasoning at all, fastest
   low      brief reasoning
-  medium   the default for the leads and build-tellico
-  xhigh    the most the chat template allows; the workers' default
+  medium   the default for the leads, build-tellico and the workers
+  xhigh    the most the chat template allows
 
 OpenCode's compaction is replaced by the Magic Context plugin by default: old
 history is summarised in the background by a hidden worker-slot session
@@ -110,7 +110,8 @@ environment:
                    (medium) applies.
   TELLICO_WORKER_THINK
                    The workers' thinking level when --think is not given.
-                   Unset, xhigh.
+                   Unset, medium: a worker executes a brief the lead has
+                   already thought through.
   TELLICO_SOLO     Set to 0 to open on orchestrate-tellico by default, as
                    --orchestrate does. Unset, sessions open on build-tellico.
   TELLICO_STEPS    Tool steps either primary agent may take in one turn before it
@@ -404,7 +405,7 @@ case $worker_think in
     ;;
 esac
 # --think sets every agent, workers included; without it the workers keep
-# their own level, xhigh unless TELLICO_WORKER_THINK says otherwise.
+# their own level, medium unless TELLICO_WORKER_THINK says otherwise.
 if [ -n "$think" ]; then
   worker_think=$think
 fi
@@ -733,8 +734,8 @@ tellico_think_body() {
 # a per-launch agent variant is dropped there, and an installed one would
 # outrank this and pin every dispatched worker to it whatever --think says,
 # which is why config/opencode.json gives the workers none. Measured
-# 2026-11-14 with a stand-in lead dispatching a worker: default xhigh,
-# --think low and TELLICO_WORKER_THINK=low both reached the worker as low.
+# 2026-11-14 with a stand-in lead dispatching a worker: the default level
+# (then xhigh), --think low and TELLICO_WORKER_THINK=low all reached it.
 lead_think_body=
 worker_think_body=
 if [ "${opencode_major:-1}" -ge 2 ]; then
@@ -830,8 +831,7 @@ fi
 # denies are copied: t3code writes its own session rules for its approval
 # modes, and those are what should decide. On 2.2.5 a session rule beats an
 # agent rule (measured 2026-11-14), so t3code's full-access "*": "allow"
-# also overrides an agent's deny -- which is why the frontier lead's edit
-# deny is enforced again by plugins/frontier-guard.
+# also overrides an agent's deny.
 # Keep the rest in step with build-tellico in config/opencode.json; a test
 # compares the two.
 t3code_build=
@@ -842,9 +842,8 @@ case ${TELLICO_T3CODE:-0} in
     ;;
   # The "Tellico Frontier" instance: build becomes frontier-tellico. t3code
   # sends the model picked in its own picker with every prompt, so the model
-  # here is only the default. The edit deny is the point of the agent; under
-  # t3code's full-access or auto-accept rules plugins/frontier-guard is what
-  # actually enforces it. task is allowed for the two workers alone.
+  # here is only the default. It edits like any agent, under t3code's own
+  # approval rules; task is allowed for the two workers alone.
   frontier)
     # t3code preselects the server's default model, so make that the
     # frontier model -- when this device can reach it; otherwise the picker
@@ -852,7 +851,7 @@ case ${TELLICO_T3CODE:-0} in
     if tellico_has_credential "$frontier_provider"; then
       session_model=$frontier_effective
     fi
-    t3code_build=",\"build\":{\"description\":\"frontier-tellico, as t3code's build agent.\",\"model\":\"${frontier_effective}\",\"prompt\":\"{file:${config_dir}/prompts/frontier.md}\",\"steps\":${steps:-200},\"permission\":{\"edit\":\"deny\",\"task\":{\"*\":\"deny\",\"tellico-worker-0\":\"allow\",\"tellico-worker-1\":\"allow\"},\"doom_loop\":\"deny\"}}"
+    t3code_build=",\"build\":{\"description\":\"frontier-tellico, as t3code's build agent.\",\"model\":\"${frontier_effective}\",\"prompt\":\"{file:${config_dir}/prompts/frontier.md}\",\"steps\":${steps:-200},\"permission\":{\"task\":{\"*\":\"deny\",\"tellico-worker-0\":\"allow\",\"tellico-worker-1\":\"allow\"},\"doom_loop\":\"deny\"}}"
     ;;
 esac
 

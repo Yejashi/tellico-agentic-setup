@@ -207,11 +207,16 @@ test("every request drops earlier turns' thinking, and every thinking step is ca
   // stopped, stayed in the prompt and was copied; and nothing bounded one
   // think. Checked through a real 2.0.26 server: the plain launch, --think,
   // every session variant and the overhead model all send preserve_thinking
-  // false, and the work model sends the cap with its message.
+  // false, and the work model sends the cap with its message. Workers get
+  // half the leads' cap (2026-12-06): they execute a brief the lead has
+  // thought through, and a worker given an open question spent seven
+  // 8k-token thinks in a row on it.
   for (const [id, provider] of Object.entries(config.provider)) {
     const model = provider.models["qwen3.8-27b-gsq-iq3s"];
+    const cap = id.endsWith("-worker") ? 4096 : 8192;
     assert.equal(model.options.extraBody.chat_template_kwargs.preserve_thinking, false, id);
-    assert.equal(model.options.extraBody.reasoning_budget_tokens, 8192, id);
+    assert.equal(model.options.extraBody.reasoning_budget_tokens, cap, id);
+    assert.equal(model.options.reasoning_budget_tokens, cap, id);
     assert.match(model.options.extraBody.reasoning_budget_message, /take the next concrete step/, id);
     for (const [level, variant] of Object.entries(model.variants)) {
       assert.equal(variant.extraBody.chat_template_kwargs.preserve_thinking, false, `${id} ${level}`);
@@ -308,7 +313,7 @@ test("step and thinking overlays extend both primaries but keep worker limits", 
   for (const name of ["tellico-worker-0", "tellico-worker-1"]) {
     assert.equal(captured.config.agent[name].variant, "low");
     assert.equal(captured.config.agent[name].steps, undefined);
-    assert.equal(config.agent[name].steps, 200);
+    assert.equal(config.agent[name].steps, 60);
   }
 });
 
@@ -528,7 +533,7 @@ test("every Tellico model is declared to take images", () => {
 });
 
 // --frontier puts a hosted model in the lead and keeps the Qwen workers.
-test("frontier-tellico plans and dispatches but cannot edit, and only the two workers", () => {
+test("frontier-tellico is a full agent that may dispatch only the two workers", () => {
   const lead = config.agent["frontier-tellico"];
   assert.equal(lead.mode, "primary");
   assert.equal(lead.model, "openai/gpt-6.1-terra");
@@ -539,10 +544,10 @@ test("frontier-tellico plans and dispatches but cannot edit, and only the two wo
   // temperature a reasoning model may reject.
   assert.equal(lead.variant, undefined);
   assert.equal(lead.temperature, undefined);
-  // Unenforced delegation is not delegation: measured frontier leads given the
-  // choice dispatched nothing. Everything else matches the Qwen orchestrator.
-  assert.equal(lead.permission.edit, "deny");
-  assert.deepEqual({ ...lead.permission, edit: "allow" }, config.agent["orchestrate-tellico-0"].permission);
+  // Since 2026-12-06 it reads, edits and runs things like any agent and uses
+  // the workers when they help; its permissions are the Qwen orchestrator's.
+  assert.equal(lead.permission.edit, "allow");
+  assert.deepEqual(lead.permission, config.agent["orchestrate-tellico-0"].permission);
 });
 
 test("--frontier opens on frontier-tellico, with overhead on the local quiet model", t => {
@@ -649,7 +654,7 @@ test("TELLICO_T3CODE=frontier makes t3code's build agent the frontier lead", t =
   const lead = config.agent["frontier-tellico"];
   assert.equal(build.model, lead.model);
   assert.equal(build.prompt, `{file:${join(f.installed, "prompts/frontier.md")}}`);
-  assert.deepEqual(build.permission, { edit: "deny", task: lead.permission.task, doom_loop: "deny" });
+  assert.deepEqual(build.permission, { task: lead.permission.task, doom_loop: "deny" });
   assert.equal(build.variant, undefined);
   // No credential: the picker keeps opening on the local model.
   assert.equal(captured.config.model, "tellico-1/qwen3.8-27b-gsq-iq3s");
@@ -660,14 +665,14 @@ test("TELLICO_T3CODE=frontier makes t3code's build agent the frontier lead", t =
   assert.equal(sol.model, "openai/gpt-6.1-sol");
 });
 
-test("frontier-guard is registered beside the other guards", () => {
-  assert.ok(config.plugin.includes("__TELLICO_PLUGIN_DIR__/frontier-guard"));
+test("the frontier lead's former edit guard is gone from the config", () => {
+  assert.ok(!config.plugin.some(p => p.includes("frontier-guard")));
 });
 
-// Workers think at xhigh by default. On OpenCode 2 a session opened directly
+// Workers think at medium by default (xhigh until 2026-12-06). On OpenCode 2 a session opened directly
 // on a worker agent (the Claude/Codex bridge's "run --agent") does not apply
 // the agent's variant, so the worker providers carry the level as well.
-test("workers think at xhigh unless --think or TELLICO_WORKER_THINK say otherwise", t => {
+test("workers think at medium unless --think or TELLICO_WORKER_THINK say otherwise", t => {
   const f = fixture(t);
   const kwargs = (captured, provider) =>
     captured.config.provider[provider].models["qwen3.8-27b-gsq-iq3s"].options.extraBody.chat_template_kwargs;
@@ -675,8 +680,8 @@ test("workers think at xhigh unless --think or TELLICO_WORKER_THINK say otherwis
   // below and pin a dispatched worker there whatever --think says.
   for (const n of ["0", "1"]) assert.equal(config.agent["tellico-worker-" + n].variant, undefined);
   const plain = f.run(["0"]).captured;
-  assert.equal(kwargs(plain, "tellico-1-worker").reasoning_effort, "xhigh");
-  assert.equal(plain.config.agent["tellico-worker-0"].variant, "xhigh");
+  assert.equal(kwargs(plain, "tellico-1-worker").reasoning_effort, "medium");
+  assert.equal(plain.config.agent["tellico-worker-0"].variant, "medium");
   assert.equal(plain.config.provider["tellico-0"], undefined);  // The lead keeps its own default.
   const low = f.run(["0"], { TELLICO_WORKER_THINK: "low" }).captured;
   assert.equal(kwargs(low, "tellico-0-worker").reasoning_effort, "low");
@@ -687,7 +692,7 @@ test("workers think at xhigh unless --think or TELLICO_WORKER_THINK say otherwis
   assert.equal(kwargs(all, "tellico-0").enable_thinking, false);
   const v1 = f.run(["0"], { TELLICO_TEST_MAJOR: "1" }).captured.config;
   assert.equal(v1.provider, undefined);
-  assert.equal(v1.agent["tellico-worker-0"].variant, "xhigh");
+  assert.equal(v1.agent["tellico-worker-0"].variant, "medium");
   assert.equal(f.run(["0"], { TELLICO_WORKER_THINK: "high" }).status, 2);
 });
 
@@ -699,7 +704,7 @@ test("a run opened on a worker gets the worker provider and the workers' level",
   const f = fixture(t);
   const model = args => args[args.indexOf("--model") + 1];
   assert.equal(model(f.run(["0", "run", "--agent", "tellico-worker-1", "hi"]).captured.args),
-    "tellico-1-worker/qwen3.8-27b-gsq-iq3s#xhigh");
+    "tellico-1-worker/qwen3.8-27b-gsq-iq3s#medium");
   assert.equal(model(f.run(["0", "--think", "low", "run", "--agent=tellico-worker-0", "hi"]).captured.args),
     "tellico-0-worker/qwen3.8-27b-gsq-iq3s#low");
   assert.equal(model(f.run(["run", "--agent", "tellico-worker-0", "hi"], { TELLICO_WORKER_THINK: "off" }).captured.args),

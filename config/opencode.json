@@ -372,10 +372,10 @@
               "chat_template_kwargs": {
                 "preserve_thinking": false
               },
-              "reasoning_budget_tokens": 8192,
+              "reasoning_budget_tokens": 4096,
               "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
             },
-            "reasoning_budget_tokens": 8192,
+            "reasoning_budget_tokens": 4096,
             "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
           },
           "variants": {
@@ -541,10 +541,10 @@
               "chat_template_kwargs": {
                 "preserve_thinking": false
               },
-              "reasoning_budget_tokens": 8192,
+              "reasoning_budget_tokens": 4096,
               "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
             },
-            "reasoning_budget_tokens": 8192,
+            "reasoning_budget_tokens": 4096,
             "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
           },
           "variants": {
@@ -678,8 +678,7 @@
     "__TELLICO_PLUGIN_DIR__/compaction-guard",
     "__TELLICO_PLUGIN_DIR__/remote-control",
     "__TELLICO_PLUGIN_DIR__/loop-guard",
-    "__TELLICO_PLUGIN_DIR__/disk-guard",
-    "__TELLICO_PLUGIN_DIR__/frontier-guard"
+    "__TELLICO_PLUGIN_DIR__/disk-guard"
   ],
   "tool_output": {
     "max_lines": 300,
@@ -749,7 +748,7 @@
       }
     },
     "frontier-tellico": {
-      "description": "Frontier-model lead: GPT-6.1 Terra at high reasoning effort unless the launcher names another. Plans, briefs the two Qwen workers, checks their work and integrates it; does not edit files itself. Sign in to OpenAI in OpenCode (a ChatGPT plan works).",
+      "description": "Frontier-model lead: GPT-6.1 Terra at high reasoning effort unless the launcher names another. A full agent that reads, edits and runs things itself, and sends work to the two Qwen workers whenever they make it faster or keep its context clear. Sign in to OpenAI in OpenCode (a ChatGPT plan works).",
       "mode": "primary",
       "model": "openai/gpt-6.1-terra",
       "prompt": "{file:./prompts/frontier.md}",
@@ -759,7 +758,7 @@
         "glob": "allow",
         "grep": "allow",
         "list": "allow",
-        "edit": "deny",
+        "edit": "allow",
         "bash": "allow",
         "webfetch": "allow",
         "websearch": "allow",
@@ -819,13 +818,13 @@
       }
     },
     "tellico-worker-0": {
-      "description": "General implementation, investigation, testing, or review worker pinned to Qwen on tellico-compute0. Use for one bounded unit with explicit file ownership.",
+      "description": "Local Qwen assistant on tellico-compute0: free, runs in the background while you keep working, slower and weaker at judgment than you. Use it to map or digest a lot of code, logs or test output into a short report, to apply a decided change across many files, to write tests or code to a spec you give, or to run long checks. Brief one bounded unit with the facts it needs, an exact write scope and a runnable acceptance check.",
       "mode": "subagent",
       "model": "tellico-0-worker/qwen3.8-27b-gsq-iq3s",
       "temperature": 0.5,
       "top_p": 0.95,
       "prompt": "{file:./prompts/worker.md}",
-      "steps": 200,
+      "steps": 60,
       "permission": {
         "*": "allow",
         "task": "deny",
@@ -833,13 +832,13 @@
       }
     },
     "tellico-worker-1": {
-      "description": "General implementation, investigation, testing, or review worker pinned to Qwen on tellico-compute1. Use for one bounded unit with explicit file ownership.",
+      "description": "Local Qwen assistant on tellico-compute1: free, runs in the background while you keep working, slower and weaker at judgment than you. Use it to map or digest a lot of code, logs or test output into a short report, to apply a decided change across many files, to write tests or code to a spec you give, or to run long checks. Brief one bounded unit with the facts it needs, an exact write scope and a runnable acceptance check.",
       "mode": "subagent",
       "model": "tellico-1-worker/qwen3.8-27b-gsq-iq3s",
       "temperature": 0.5,
       "top_p": 0.95,
       "prompt": "{file:./prompts/worker.md}",
-      "steps": 200,
+      "steps": 60,
       "permission": {
         "*": "allow",
         "task": "deny",
