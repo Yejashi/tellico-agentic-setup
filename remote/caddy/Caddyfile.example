@@ -1,6 +1,7 @@
 # Caddy in front of three Tellico services on one hostname.
 #
 #   /v1/*, /health  ->  tellico-gateway  (OpenAI-compatible API, per-user keys)
+#   /tellico/status ->  tellico-gateway  (its queue status; also /v1/tellico/status)
 #   /tellico/*      ->  tellico-relay    (every user's sessions on their phone)
 #   /monitor/*      ->  tellico-dashboard (usage dashboard, password)
 #   everything else ->  tellico-remote   (OpenCode web app + v2 API, operator)
@@ -32,7 +33,8 @@ qwen.example.com {
 	}
 
 	# The API clients already know these paths; nothing about them changes.
-	@gateway path /v1 /v1/* /health
+	# /tellico/status is the gateway's, so this block stays above the relay's.
+	@gateway path /v1 /v1/* /health /tellico/status
 	handle @gateway {
 		# Long generations: do not cut a request off mid-answer. This must be
 		# at least TELLICO_GATEWAY_REQUEST_TIMEOUT.

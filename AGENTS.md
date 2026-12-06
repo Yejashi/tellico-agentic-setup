@@ -860,12 +860,23 @@ all of them.
   tunnel — `tellico-qwen-tunnel` still owns that, and a live session depends
   on it.
 - The gateway's job is admission control, not throughput. The cluster has
-  four slots (2 per node), so `TELLICO_GATEWAY_MAX_INFLIGHT` defaults to 3
-  to leave one for a direct `opencode-tellico` lead. Within that, leads go
-  first: a request carrying `X-Tellico-Role: worker` waits while any lead is
-  queued, and workers together never hold every slot. The client sets that
-  header through the `tellico-0-worker` / `tellico-1-worker` providers, which
-  only the worker agents use; anything unlabelled counts as a lead. This
+  four slots (2 per node), so the installer writes
+  `TELLICO_GATEWAY_MAX_INFLIGHT=3` to leave one for a direct
+  `opencode-tellico` lead; unset, it defaults to nodes x
+  `TELLICO_GATEWAY_SLOTS` (2), for a node the gateway has to itself. Within
+  that, requests wait by class (`X-Tellico-Class`: interactive, worker,
+  batch, prefetch; absent, `X-Tellico-Role: worker` means worker and anything
+  else interactive), then fewest in flight per user, then arrival; a request
+  blocked only by its own key's limit does not hold up the rest. From three
+  slots up, non-interactive requests together never hold every slot; from
+  two up, `batch` and `prefetch` together never do (two workers still may). The
+  client sets the role header through the `tellico-0-worker` /
+  `tellico-1-worker` providers, which only the worker agents use. With
+  `X-Tellico-Stream` the gateway adds `id_slot` (soft slot affinity, by its
+  own count of what it has in flight per slot; never over a client's own
+  `id_slot`, and nothing when it cannot be sure a slot is free).
+  `GET /v1/tellico/status` (and `/tellico/status`) gives a key's holder
+  counts and a wait estimate, never another user's name. This
   ordering exists only in the gateway -- tunnel-mode sessions reach
   llama-server directly, which serves strictly first come, first served. Raising it does not add
   capacity; it only moves the queue. `TELLICO_GATEWAY_MODEL_ALIASES` keeps

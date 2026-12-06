@@ -123,6 +123,23 @@ curl https://HOST/health
  "nodes": {"node0": "up", "node1": "up"}}
 ```
 
+`GET /v1/tellico/status`, with your key, says how busy it is right now and
+how long a new request should expect to wait. It counts everyone's requests
+but names only yours:
+
+```json
+{"slots": 3, "inflight": 2,
+ "queued": {"interactive": 0, "worker": 1, "batch": 0, "prefetch": 0},
+ "est_wait_s": 0.0, "you": {"inflight": 1, "queued": 0}}
+```
+
+Two optional headers help a program that sends many requests.
+`X-Tellico-Class: interactive|worker|batch|prefetch` says how urgent a request
+is (a person waiting goes first, prefetching last; the default is
+`interactive`). `X-Tellico-Stream: <an id of yours>` marks requests that share
+a long prompt prefix, so the gateway sends them back to the server slot that
+already holds it.
+
 ## Keep your key to yourself
 
 Your key identifies you: usage is logged per user, and it can be revoked on

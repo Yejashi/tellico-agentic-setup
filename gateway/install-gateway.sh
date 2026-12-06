@@ -137,8 +137,11 @@ TELLICO_GATEWAY_NODES="node0=127.0.0.1:$port0 node1=127.0.0.1:$port1"
 TELLICO_GATEWAY_SCRIPT="$lib_dir/tellico_gateway.py"
 
 # How many of the cluster's 4 slots the gateway may hold. The default leaves
-# one free for a direct opencode-tellico lead; leads are admitted first.
+# one free for a direct opencode-tellico lead; interactive requests are
+# admitted first (X-Tellico-Class, see gateway/README.md).
 TELLICO_GATEWAY_MAX_INFLIGHT="$inflight"
+# Slots per node (the servers' --parallel), for soft slot affinity.
+TELLICO_GATEWAY_SLOTS="${TELLICO_GATEWAY_SLOTS:-2}"
 TELLICO_GATEWAY_DEFAULT_MAX_PARALLEL="${TELLICO_GATEWAY_DEFAULT_MAX_PARALLEL:-1}"
 TELLICO_GATEWAY_QUEUE_TIMEOUT="${TELLICO_GATEWAY_QUEUE_TIMEOUT:-120}"
 TELLICO_GATEWAY_REQUEST_TIMEOUT="${TELLICO_GATEWAY_REQUEST_TIMEOUT:-3600}"

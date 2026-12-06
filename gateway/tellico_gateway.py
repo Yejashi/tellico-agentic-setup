@@ -18,10 +18,12 @@ import json
 import os
 import re
 import socket
+import statistics
 import subprocess
 import sys
 import threading
 import time
+from collections import OrderedDict, deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CONFIG_HOME = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
@@ -51,10 +53,9 @@ UPSTREAM_KEY_FILE = os.path.expanduser(
     )
 )
 
-# How many of the cluster's four slots (2 per node) the gateway may hold at
-# once. The default leaves one free so a direct opencode-tellico lead is never
-# blocked behind API users; within the three, leads go first (see Pool).
-MAX_INFLIGHT = _env_int("TELLICO_GATEWAY_MAX_INFLIGHT", 3)
+# Parallel slots each node's llama-server runs (its --parallel), for the
+# gateway's own slot accounting and soft slot affinity (see Pool).
+SLOTS = max(1, _env_int("TELLICO_GATEWAY_SLOTS", 2))
 DEFAULT_MAX_PARALLEL = _env_int("TELLICO_GATEWAY_DEFAULT_MAX_PARALLEL", 1)
 QUEUE_TIMEOUT = _env_int("TELLICO_GATEWAY_QUEUE_TIMEOUT", 120)
 REQUEST_TIMEOUT = _env_int("TELLICO_GATEWAY_REQUEST_TIMEOUT", 3600)
@@ -131,6 +132,12 @@ PROXY_PATHS = (
     "/v1/embeddings",
     "/v1/responses",
 )
+# Where llama-server reads id_slot, so where soft slot affinity applies.
+SLOT_PATHS = ("/v1/chat/completions", "/v1/completions")
+# Queue and wait estimate for the caller. /tellico/* on the published host is
+# the phone relay's, so the same payload is also served under /v1, which every
+# front end already routes here.
+STATUS_PATHS = ("/tellico/status", "/v1/tellico/status")
 HOP_BY_HOP = {
     "connection",
     "keep-alive",
@@ -173,6 +180,12 @@ NODES = parse_nodes(
         "node0=127.0.0.1:18080 node1=127.0.0.1:18081",
     )
 )
+
+# How many slots the gateway may hold at once. Unset, it is every slot it
+# knows of (nodes x SLOTS), which suits a node the gateway has to itself. On
+# Tellico the installer writes 3 of the four, so a direct opencode-tellico
+# lead is never blocked behind API users; an explicit value always wins.
+MAX_INFLIGHT = _env_int("TELLICO_GATEWAY_MAX_INFLIGHT", len(NODES) * SLOTS)
 
 
 class Keys:
@@ -228,26 +241,97 @@ class Keys:
         return None
 
 
+# Admission classes, highest priority first. X-Tellico-Class picks one; absent
+# or unknown, a request marked X-Tellico-Role: worker is "worker" and anything
+# else "interactive", which is how the gateway behaved before classes.
+CLASSES = ("interactive", "worker", "batch", "prefetch")
+CLASS_RANK = {name: rank for rank, name in enumerate(CLASSES)}
+# Work nobody is waiting for; see Pool._admissible.
+BULK = ("batch", "prefetch")
+# Streams remembered for slot affinity, least recently used dropped first.
+STREAM_MEMORY = 1000
+# Completed requests whose median duration estimates the wait on /tellico/status.
+DURATION_MEMORY = 50
+
+
+def request_class(header, role):
+    """The admission class for an X-Tellico-Class value and a role."""
+    value = (header or "").strip().lower()
+    if value in CLASS_RANK:
+        return value
+    return "worker" if role == "worker" else "interactive"
+
+
+class Lease:
+    """One admitted request: what it holds, so release gives back exactly that."""
+
+    __slots__ = ("user", "label", "cls", "slot", "assigned", "queued", "started", "released")
+
+    def __init__(self, user, label, cls, slot, assigned, queued):
+        self.user = user
+        self.label = label
+        self.cls = cls
+        # The slot this request is known to occupy (sent as id_slot, by the
+        # gateway or the client), or None when llama-server chooses.
+        self.slot = slot
+        # Whether the gateway itself wrote id_slot into the forwarded body.
+        self.assigned = assigned
+        self.queued = queued
+        self.started = time.monotonic()
+        self.released = False
+
+
+class _Ticket:
+    """A request waiting for admission."""
+
+    __slots__ = ("seq", "rank", "cls", "user", "limit", "want", "fallback")
+
+    def __init__(self, seq, cls, user, limit, want, fallback):
+        self.seq = seq
+        self.rank = CLASS_RANK[cls]
+        self.cls = cls
+        self.user = user
+        self.limit = limit
+        self.want = list(want)
+        self.fallback = list(fallback)
+
+
 class Pool:
-    """Admission control and node selection under one lock.
+    """Admission control, node selection and slot accounting under one lock.
 
     Both the global cap and the per-user cap are waited on together, so a
     request never holds one budget while queuing for the other.
+
+    Waiting requests are admitted in order of class (CLASSES), then the user
+    with the fewest requests in flight -- so when several users wait, one
+    already holding a slot goes after those holding none -- then arrival.
+    A request that cannot start for a reason of its own (its user's limit,
+    no node it may use) does not hold up the ones behind it.
     """
 
-    def __init__(self, nodes, max_inflight):
+    def __init__(self, nodes, max_inflight, slots=None, stream_memory=STREAM_MEMORY):
         self.max_inflight = max_inflight
+        self.slots = max(1, slots if slots is not None else SLOTS)
+        self.stream_memory = stream_memory
         self._cond = threading.Condition()
         self._inflight = 0
-        # Lead-first admission. The cluster has few slots, and a lead request
-        # is a person waiting at a prompt while a worker's is background work,
-        # so a worker never takes a slot while a lead is queued, and workers
-        # together never hold every slot. Roles come from the
-        # X-Tellico-Role header; anything not marked "worker" counts as a lead.
-        self._leads_waiting = 0
-        self._workers_inflight = 0
+        # Background (every class but interactive) in flight, for the
+        # reservation in _admissible.
+        self._background_inflight = 0
+        # batch and prefetch in flight, for the bulk reservation.
+        self._bulk_inflight = 0
+        self._waiting = []
+        self._seq = 0
         self._per_user = {}
         self._per_node = {label: 0 for label, _, _ in nodes}
+        # Slot accounting per node: how many of the gateway's requests are
+        # known to be on each slot, how many are on a slot llama-server chose
+        # (unknown to us), and when each slot was last handed out.
+        self._slot_busy = {label: [0] * self.slots for label, _, _ in nodes}
+        self._unplaced = {label: 0 for label, _, _ in nodes}
+        self._slot_used = {label: [0.0] * self.slots for label, _, _ in nodes}
+        self._streams = OrderedDict()  # stream id -> (label, slot)
+        self._durations = deque(maxlen=DURATION_MEMORY)
         self._healthy = {label: False for label, _, _ in nodes}
         self._upstream_model = {label: None for label, _, _ in nodes}
         # Wall-clock end of each node's Slurm job, when known (slurm_loop).
@@ -286,18 +370,30 @@ class Pool:
         with self._cond:
             return self._upstream_model.get(label)
 
+    def _queued_by_class(self):
+        queued = {name: 0 for name in CLASSES}
+        for ticket in self._waiting:
+            queued[ticket.cls] += 1
+        return queued
+
     def snapshot(self):
         with self._cond:
+            queued = self._queued_by_class()
             return {
                 "inflight": self._inflight,
                 "max_inflight": self.max_inflight,
-                "workers_inflight": self._workers_inflight,
-                "leads_waiting": self._leads_waiting,
+                # Kept under their old names for the dashboard: background
+                # (non-interactive) requests in flight, interactive ones queued.
+                "workers_inflight": self._background_inflight,
+                "leads_waiting": queued["interactive"],
+                "queued": queued,
+                "slots": self.slots,
                 "users": dict(self._per_user),
                 "nodes": {
                     label: {
                         "status": "up" if self._healthy[label] else "down",
                         "inflight": self._per_node[label],
+                        "slot_busy": list(self._slot_busy[label]),
                         "ends": self._ends[label],
                         "draining": self._draining(label),
                     }
@@ -305,15 +401,61 @@ class Pool:
                 },
             }
 
-    def _worker_may_start(self):
-        if self._leads_waiting:
+    def status(self, user):
+        """The /tellico/status payload for one user: counts only, no names.
+
+        est_wait_s is the median duration of recent requests times the queue
+        ahead of a new interactive request, over the gateway's slots. A new
+        request with no free slot also waits for one running request, so it
+        counts itself as ahead then; with nothing completed yet the median is 0.
+        """
+        with self._cond:
+            queued = self._queued_by_class()
+            mine = sum(1 for ticket in self._waiting if ticket.user == user)
+            ahead = queued["interactive"]
+            if self._inflight >= self.max_inflight:
+                ahead += 1
+            median = statistics.median(self._durations) if self._durations else 0.0
+            return {
+                "slots": self.max_inflight,
+                "inflight": self._inflight,
+                "queued": queued,
+                "est_wait_s": round(median * ahead / max(1, self.max_inflight), 1),
+                "you": {"inflight": self._per_user.get(user, 0), "queued": mine},
+            }
+
+    def _admissible(self, ticket):
+        """Whether ticket could start now, ignoring anyone ahead of it."""
+        if self._inflight >= self.max_inflight:
             return False
-        # Workers together hold at most all but one slot, so a lead arriving
-        # later never finds every slot taken by background work. With a
-        # single slot there is nothing to reserve.
-        if self.max_inflight >= 2 and self._workers_inflight >= self.max_inflight - 1:
+        if self._per_user.get(ticket.user, 0) >= ticket.limit:
+            return False
+        if not self._options(ticket.want, ticket.fallback):
+            return False
+        # Background work together holds at most all but one slot, so an
+        # interactive request arriving later never finds every slot taken.
+        # Only from three slots up: with one or two, reserving one would
+        # leave background work a single slot or none.
+        if (ticket.rank and self.max_inflight >= 3
+                and self._background_inflight >= self.max_inflight - 1):
+            return False
+        # Independently, batch and prefetch together never hold every slot
+        # from two up, so on a two-slot node bulk work cannot take both while
+        # two workers still may run at once.
+        if (ticket.cls in BULK and self.max_inflight >= 2
+                and self._bulk_inflight >= self.max_inflight - 1):
             return False
         return True
+
+    def _first_admissible(self):
+        order = sorted(
+            self._waiting,
+            key=lambda t: (t.rank, self._per_user.get(t.user, 0), t.seq),
+        )
+        for ticket in order:
+            if self._admissible(ticket):
+                return ticket
+        return None
 
     def _options(self, want, fallback):
         """The nodes a request may use now, best first, or [] if none is up.
@@ -329,35 +471,97 @@ class Pool:
                 return fresh
         return up or spare
 
-    def acquire(self, user, user_limit, want, timeout, role="lead", fallback=()):
-        """Wait for a slot and return (label, queued_seconds), or (None, reason).
+    def _free_slots(self, label):
+        """Slots of label certainly free by the gateway's accounting.
+
+        With a request on a slot llama-server chose, which one is unknown, so
+        none is certainly free; llama-server then picks a free one itself.
+        """
+        if self._unplaced[label]:
+            return []
+        if self._per_node[label] >= self.slots:
+            return []
+        return [s for s, busy in enumerate(self._slot_busy[label]) if not busy]
+
+    def _choose_node(self, options, stream):
+        # A stream goes back to the node of its last slot while that slot is
+        # free: its cached prompt is there.
+        if stream is not None:
+            last = self._streams.get(stream)
+            if last and last[0] in options and last[1] in self._free_slots(last[0]):
+                return last[0]
+        return min(options, key=lambda l: self._per_node[l])
+
+    def _remember(self, stream, label, slot):
+        self._streams[stream] = (label, slot)
+        self._streams.move_to_end(stream)
+        while len(self._streams) > self.stream_memory:
+            self._streams.popitem(last=False)
+
+    def _place(self, label, stream, client_slot, affinity):
+        """(slot, assigned) for a request starting on label; see Lease."""
+        if client_slot is not None:
+            # The client chose; never override it, but count it.
+            if isinstance(client_slot, int) and not isinstance(client_slot, bool) \
+                    and 0 <= client_slot < self.slots:
+                if stream is not None:
+                    self._remember(stream, label, client_slot)
+                return client_slot, False
+            return None, False
+        if stream is not None and affinity:
+            free = self._free_slots(label)
+            if free:
+                last = self._streams.get(stream)
+                if last and last[0] == label and last[1] in free:
+                    slot = last[1]
+                else:
+                    # Any free slot: the one handed out longest ago, which is
+                    # the least likely to hold another stream's live prompt.
+                    slot = min(free, key=lambda s: self._slot_used[label][s])
+                self._remember(stream, label, slot)
+                return slot, True
+        return None, False
+
+    def admit(self, user, user_limit, want, timeout, role="lead", fallback=(),
+              cls=None, stream=None, client_slot=None, affinity=True):
+        """Wait for a slot and return (Lease, None), or (None, reason).
 
         want is a list of acceptable node labels; the least busy healthy one
-        wins. fallback lists nodes to use only when none in want is up or all
-        of those are draining. Returns a reason string of "timeout" or
-        "unavailable" instead of a label when it cannot be satisfied. role is
-        "lead" or "worker"; see __init__ for how they are ordered.
+        wins, or a stream's last node while its slot is free. fallback lists
+        nodes to use only when none in want is up or all of those are
+        draining. reason is "timeout" or "unavailable". cls is an admission
+        class (see request_class; None derives it from role). With a stream
+        id and affinity, the lease names a slot for id_slot when one is
+        certainly free; client_slot is an id_slot the client set itself.
         """
-        worker = role == "worker"
+        cls = cls if cls in CLASS_RANK else request_class(None, role)
         deadline = time.monotonic() + timeout
         started = time.monotonic()
         outage_deadline = None
         with self._cond:
-            if not worker:
-                self._leads_waiting += 1
+            self._seq += 1
+            ticket = _Ticket(self._seq, cls, user, user_limit, want, fallback)
+            self._waiting.append(ticket)
             try:
                 while True:
-                    mine = self._per_user.get(user, 0)
-                    options = self._options(want, fallback)
-                    if (options and self._inflight < self.max_inflight and mine < user_limit
-                            and (not worker or self._worker_may_start())):
-                        label = min(options, key=lambda l: self._per_node[l])
+                    options = self._options(ticket.want, ticket.fallback)
+                    if options and self._first_admissible() is ticket:
+                        label = self._choose_node(options, stream)
+                        slot, assigned = self._place(label, stream, client_slot, affinity)
                         self._inflight += 1
-                        self._per_user[user] = mine + 1
+                        self._per_user[user] = self._per_user.get(user, 0) + 1
                         self._per_node[label] += 1
-                        if worker:
-                            self._workers_inflight += 1
-                        return label, time.monotonic() - started
+                        if ticket.rank:
+                            self._background_inflight += 1
+                        if cls in BULK:
+                            self._bulk_inflight += 1
+                        if slot is None:
+                            self._unplaced[label] += 1
+                        else:
+                            self._slot_busy[label][slot] += 1
+                            self._slot_used[label][slot] = time.monotonic()
+                        return Lease(user, label, cls, slot, assigned,
+                                     time.monotonic() - started), None
                     if not options:
                         # Nothing to queue behind. A node coming back from a
                         # handover or a restart is worth a short wait; an
@@ -374,22 +578,52 @@ class Pool:
                         return None, ("timeout" if options else "unavailable")
                     self._cond.wait(min(remaining, 1.0))
             finally:
-                if not worker:
-                    self._leads_waiting -= 1
-                    # A lead leaving the queue may unblock a waiting worker.
-                    self._cond.notify_all()
+                self._waiting.remove(ticket)
+                # Leaving the queue, admitted or not, may make another
+                # request the first that can start.
+                self._cond.notify_all()
 
-    def release(self, user, label, role="lead"):
+    def acquire(self, user, user_limit, want, timeout, role="lead", fallback=()):
+        """admit() without streams, as (label, queued_seconds) or (None, reason).
+
+        Release with release(user, label, role).
+        """
+        lease, reason = self.admit(user, user_limit, want, timeout, role, fallback)
+        if lease is None:
+            return None, reason
+        return lease.label, lease.queued
+
+    def release(self, lease, label=None, role=None, completed=False):
+        """Give back what a lease holds, once; later calls do nothing.
+
+        completed records the request's duration for the wait estimate. The
+        older form release(user, label, role) releases a request admitted
+        through acquire().
+        """
         with self._cond:
+            if not isinstance(lease, Lease):
+                lease = Lease(lease, label, request_class(None, role), None, False, 0.0)
+            if lease.released:
+                return
+            lease.released = True
+            label = lease.label
             self._inflight = max(0, self._inflight - 1)
-            if role == "worker":
-                self._workers_inflight = max(0, self._workers_inflight - 1)
+            if CLASS_RANK[lease.cls]:
+                self._background_inflight = max(0, self._background_inflight - 1)
+            if lease.cls in BULK:
+                self._bulk_inflight = max(0, self._bulk_inflight - 1)
             self._per_node[label] = max(0, self._per_node[label] - 1)
-            left = self._per_user.get(user, 1) - 1
-            if left > 0:
-                self._per_user[user] = left
+            if lease.slot is None:
+                self._unplaced[label] = max(0, self._unplaced[label] - 1)
             else:
-                self._per_user.pop(user, None)
+                self._slot_busy[label][lease.slot] = max(0, self._slot_busy[label][lease.slot] - 1)
+            left = self._per_user.get(lease.user, 1) - 1
+            if left > 0:
+                self._per_user[lease.user] = left
+            else:
+                self._per_user.pop(lease.user, None)
+            if completed:
+                self._durations.append(time.monotonic() - lease.started)
             self._cond.notify_all()
 
 
@@ -814,6 +1048,21 @@ def usage_from_body(body):
     return usage
 
 
+def stream_header(value):
+    """An X-Tellico-Stream id, or None when absent or unusable."""
+    value = (value or "").strip()
+    if not value or len(value) > 256:
+        return None
+    return value
+
+
+def stream_tag(stream_id):
+    """A short, stable tag for a stream id in the log, never the id itself."""
+    if stream_id is None:
+        return "-"
+    return hashlib.sha256(stream_id.encode("utf-8")).hexdigest()[:8]
+
+
 def split_node_prefix(path):
     """"/v1/node0/chat/completions" -> (["node0"], "/v1/chat/completions").
 
@@ -932,6 +1181,14 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, self.models_payload())
             return
+        if path in STATUS_PATHS:
+            identity = self.authenticate()
+            if not identity:
+                self.send_error_json(401, "Invalid API key.", "invalid_request_error")
+                return
+            # Counts for everyone, but only the caller's own requests by name.
+            self.send_json(200, POOL.status(identity[0]), {"Cache-Control": "no-store"})
+            return
         self.send_error_json(404, "Unknown path: %s" % path, "invalid_request_error")
 
     def do_POST(self):
@@ -974,6 +1231,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         user, user_limit = identity
         role = "worker" if (self.headers.get("X-Tellico-Role") or "").strip().lower() == "worker" else "lead"
+        cls = request_class(self.headers.get("X-Tellico-Class"), role)
+        stream_id = stream_header(self.headers.get("X-Tellico-Stream"))
 
         try:
             payload = json.loads(body or b"{}")
@@ -1027,77 +1286,101 @@ class Handler(BaseHTTPRequestHandler):
         # A pinned request may run on another node when its own is down or
         # draining (PIN_FALLBACK); the pin still decides while it is up.
         fallback = [l for l in ALL_LABELS if l not in labels] if PIN_FALLBACK else []
+        # Soft slot affinity is only for the endpoints where llama-server
+        # reads id_slot; a client's own id_slot is never replaced.
+        client_slot = payload.get("id_slot") if "id_slot" in payload else None
+        affinity = path in SLOT_PATHS
         queued = 0.0
         while remaining or fallback:
-            label, outcome = POOL.acquire(
-                user, user_limit, remaining, QUEUE_TIMEOUT, role, fallback
+            lease, outcome = POOL.admit(
+                user, user_limit, remaining, QUEUE_TIMEOUT, role, fallback,
+                cls=cls, stream=stream_id, client_slot=client_slot, affinity=affinity,
             )
-            if label is None:
+            if lease is None:
                 self.report_unavailable(user, requested, outcome, queued)
                 return
-            queued += outcome
-            host, port = NODE_BY_LABEL[label]
-            # Send upstream whatever name that server advertises; the pinned
-            # and pooled names are ours, not llama.cpp's.
-            upstream_model = POOL.upstream_model(label)
-            sent = fold_system_items(payload) if path == "/v1/responses" else dict(payload)
-            if upstream_model:
-                sent["model"] = upstream_model
-            wire = json.dumps(sent).encode("utf-8")
-            started = time.monotonic()
+            label = lease.label
+            completed = False
             try:
-                status, usage = self.forward(
-                    path, host, port, wire, stream, upstream_key, role
-                )
-            except (OSError, http.client.HTTPException) as error:
-                POOL.release(user, label, role)
-                POOL.set_health(label, False)
-                remaining = [l for l in remaining if l != label]
-                fallback = [l for l in fallback if l != label]
-                if remaining or fallback:
-                    log(
-                        "user=%s model=%s node=%s unreachable (%s), retrying"
-                        % (user, requested, label, error.__class__.__name__)
+                queued += lease.queued
+                host, port = NODE_BY_LABEL[label]
+                # Send upstream whatever name that server advertises; the
+                # pinned and pooled names are ours, not llama.cpp's.
+                upstream_model = POOL.upstream_model(label)
+                sent = fold_system_items(payload) if path == "/v1/responses" else dict(payload)
+                if upstream_model:
+                    sent["model"] = upstream_model
+                if lease.assigned:
+                    sent["id_slot"] = lease.slot
+                wire = json.dumps(sent).encode("utf-8")
+                started = time.monotonic()
+                self._headers_sent = False
+                try:
+                    status, usage = self.forward(
+                        path, host, port, wire, stream, upstream_key, cls == "interactive"
                     )
-                    continue
-                log("user=%s model=%s node=%s failed: %s" % (user, requested, label, error))
-                self.send_error_json(
-                    502,
-                    "The model server on %s did not answer: %s. The Slurm "
-                    "allocation may have ended." % (label, error),
-                    "api_error",
-                )
-                return
-            else:
-                POOL.release(user, label, role)
-                # The first fields are what tellico_monitor and the dashboard
-                # have always parsed; the rest were added later, so readers
-                # must treat every one of them as optional.
-                log(
-                    "user=%s model=%s node=%s status=%s queued=%.1fs dur=%.1fs "
-                    "stream=%d in=%s out=%s role=%s cache=%s pms=%s gms=%s "
-                    "draft=%s acc=%s finish=%s gone=%d"
-                    % (
-                        user,
-                        requested,
-                        label,
-                        status,
-                        queued,
-                        time.monotonic() - started,
-                        1 if stream else 0,
-                        usage.get("prompt_tokens", "-"),
-                        usage.get("completion_tokens", "-"),
-                        role,
-                        usage.get("cache", "-"),
-                        usage.get("prompt_ms", "-"),
-                        usage.get("gen_ms", "-"),
-                        usage.get("draft", "-"),
-                        usage.get("accepted", "-"),
-                        usage.get("finish", "-"),
-                        1 if usage.get("gone") else 0,
+                except (OSError, http.client.HTTPException) as error:
+                    POOL.set_health(label, False)
+                    if self._headers_sent:
+                        # The upstream died mid-answer. Part of a response is
+                        # already on the wire, so nothing can be retried or
+                        # reported; end the connection so the client sees it.
+                        self.close_connection = True
+                        log("user=%s model=%s node=%s failed mid-response: %s"
+                            % (user, requested, label, error.__class__.__name__))
+                        return
+                    remaining = [l for l in remaining if l != label]
+                    fallback = [l for l in fallback if l != label]
+                    if remaining or fallback:
+                        log(
+                            "user=%s model=%s node=%s unreachable (%s), retrying"
+                            % (user, requested, label, error.__class__.__name__)
+                        )
+                        continue
+                    log("user=%s model=%s node=%s failed: %s" % (user, requested, label, error))
+                    self.send_error_json(
+                        502,
+                        "The model server on %s did not answer: %s. The Slurm "
+                        "allocation may have ended." % (label, error),
+                        "api_error",
                     )
+                    return
+                completed = True
+            finally:
+                # Every path out -- answer, error, retry, a client gone, an
+                # exception -- gives the slot back exactly once.
+                POOL.release(lease, completed=completed)
+            # The first fields are what tellico_monitor and the dashboard
+            # have always parsed; the rest were added later, so readers
+            # must treat every one of them as optional.
+            log(
+                "user=%s model=%s node=%s status=%s queued=%.1fs dur=%.1fs "
+                "stream=%d in=%s out=%s role=%s cache=%s pms=%s gms=%s "
+                "draft=%s acc=%s finish=%s gone=%d class=%s sid=%s slot=%s"
+                % (
+                    user,
+                    requested,
+                    label,
+                    status,
+                    queued,
+                    time.monotonic() - started,
+                    1 if stream else 0,
+                    usage.get("prompt_tokens", "-"),
+                    usage.get("completion_tokens", "-"),
+                    role,
+                    usage.get("cache", "-"),
+                    usage.get("prompt_ms", "-"),
+                    usage.get("gen_ms", "-"),
+                    usage.get("draft", "-"),
+                    usage.get("accepted", "-"),
+                    usage.get("finish", "-"),
+                    1 if usage.get("gone") else 0,
+                    cls,
+                    stream_tag(stream_id),
+                    "-" if lease.slot is None else lease.slot,
                 )
-                return
+            )
+            return
 
     def serve_vision(self, path, prefix_labels, payload, user):
         """Proxy one request to the vision server, one at a time."""
@@ -1128,7 +1411,7 @@ class Handler(BaseHTTPRequestHandler):
             # Its own name upstream too: llama.cpp serves it under that alias.
             wire = json.dumps(dict(payload, model=name)).encode("utf-8")
             try:
-                status, usage = self.forward(path, host, port, wire, stream, None, "worker")
+                status, usage = self.forward(path, host, port, wire, stream, None, False)
             except (OSError, http.client.HTTPException) as error:
                 log("user=%s model=%s failed: %s" % (user, name, error))
                 self.send_error_json(
@@ -1170,8 +1453,13 @@ class Handler(BaseHTTPRequestHandler):
                 {"Retry-After": "30"},
             )
 
-    def forward(self, path, host, port, wire, stream, upstream_key, role="lead"):
-        """Proxy one request. Raises on a connection-level failure."""
+    def forward(self, path, host, port, wire, stream, upstream_key, paced=False):
+        """Proxy one request. Raises on a connection-level upstream failure.
+
+        paced streams are played out through SmoothStream. A client that
+        goes away is not an error: the usage comes back marked "gone".
+        Sets self._headers_sent once the response has started.
+        """
         conn = http.client.HTTPConnection(host, port, timeout=REQUEST_TIMEOUT)
         headers = {
             "Content-Type": "application/json",
@@ -1192,16 +1480,23 @@ class Handler(BaseHTTPRequestHandler):
 
             if not stream:
                 payload = response.read()
-                self.send_response(response.status)
-                for name, value in passthrough:
-                    self.send_header(name, value)
-                self.send_header("Content-Length", str(len(payload)))
-                self.end_headers()
-                self.wfile.write(payload)
-                return response.status, usage_from_body(payload)
+                usage = usage_from_body(payload)
+                self._headers_sent = True
+                try:
+                    self.send_response(response.status)
+                    for name, value in passthrough:
+                        self.send_header(name, value)
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except OSError:
+                    self.close_connection = True
+                    usage["gone"] = True
+                return response.status, usage
 
             # Streaming: re-frame as chunked, since the body length is unknown
             # and the client must see each token as it arrives.
+            self._headers_sent = True
             self.send_response(response.status)
             for name, value in passthrough:
                 self.send_header(name, value)
@@ -1214,7 +1509,7 @@ class Handler(BaseHTTPRequestHandler):
             smooth = (
                 SMOOTH_MS > 0
                 and response.status == 200
-                and role != "worker"
+                and paced
                 and (self.headers.get("X-Tellico-Smooth") or "").strip() != "0"
             )
             # read1, not read: read(n) on a chunked response blocks until n
@@ -1236,15 +1531,23 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 chunks = iter(lambda: read1(8192), b"")
             gone = False
-            try:
-                for chunk in chunks:
-                    self.wfile.write(b"%x\r\n" % len(chunk) + chunk + b"\r\n")
+
+            def send(data):
+                try:
+                    self.wfile.write(data)
                     self.wfile.flush()
-                self.wfile.write(b"0\r\n\r\n")
-                self.wfile.flush()
-            except (BrokenPipeError, ConnectionResetError):
-                # Client hung up mid-generation; stop pulling from upstream.
-                self.close_connection = True
+                    return True
+                except OSError:
+                    # Client hung up mid-generation; stop pulling from
+                    # upstream. Errors reading upstream still propagate.
+                    self.close_connection = True
+                    return False
+
+            for chunk in chunks:
+                if not send(b"%x\r\n" % len(chunk) + chunk + b"\r\n"):
+                    gone = True
+                    break
+            if not gone and not send(b"0\r\n\r\n"):
                 gone = True
             usage = usage_from_body(bytes(tail))
             if gone:
@@ -1293,8 +1596,8 @@ def main():
     socket.setdefaulttimeout(None)
 
     log(
-        "listening on %s:%d  model=%s  nodes=%s  max_inflight=%d  drain=%s  vision=%s"
-        % (BIND, PORT, MODEL, ",".join(ALL_LABELS), MAX_INFLIGHT,
+        "listening on %s:%d  model=%s  nodes=%s  slots=%d  max_inflight=%d  drain=%s  vision=%s"
+        % (BIND, PORT, MODEL, ",".join(ALL_LABELS), SLOTS, MAX_INFLIGHT,
            ("%ds via %s" % (DRAIN_SECONDS, SLURM_SSH)) if SLURM_SSH else "off",
            ("%s at %s:%d" % VISION_ROUTE) if VISION_ROUTE else "off")
     )

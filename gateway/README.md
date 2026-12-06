@@ -122,7 +122,10 @@ user=alice model=qwen3.8-27b-gsq-iq3s node=node0 status=200 queued=1.0s dur=0.9s
 ```
 
 `queued` is the time spent waiting for a slot. If it is routinely seconds,
-the cluster is the bottleneck, not the gateway.
+the cluster is the bottleneck, not the gateway. Later fields follow `out=`
+(llama.cpp's timings, then `class=`, `sid=` -- the first 8 hex digits of the
+stream id's SHA-256, never the id -- and `slot=`, the `id_slot` sent, `-` for
+none).
 
 ## Watching usage and load
 
@@ -193,8 +196,8 @@ landing mid-stream at ub 2048, the reader saw three 1.0 s freezes in 12 s
 without it and none longer than 28 ms with it; at ub 1024 the raw freezes are
 0.58 s, twice as often.
 
-It applies only where someone is reading. Requests marked
-`X-Tellico-Role: worker` pass straight through, a client can opt out with
+It applies only where someone is reading. Requests of any class but
+`interactive` (so those marked `X-Tellico-Role: worker`) pass straight through, a client can opt out with
 `X-Tellico-Smooth: 0`, and the first tool-call delta flushes the buffer and
 switches the rest of the stream to pass-through, so an agent's turn still ends
 when the server's does.
@@ -205,17 +208,71 @@ Tellico has **four slots cluster-wide** (2 nodes x 2). That, not the
 transport, is what users will notice: each extra request on a node slows the
 others (72-86 tok/s alone on code, 52-70 each at two).
 
-`--max-inflight 3` is therefore the default: the gateway holds at most three
-slots, leaving one for a direct `opencode-tellico` session so your own lead
-agent is never stuck behind a stranger's long completion.
+`--max-inflight 3` is therefore the installer's default: the gateway holds at
+most three slots, leaving one for a direct `opencode-tellico` session so your
+own lead agent is never stuck behind a stranger's long completion. With
+`TELLICO_GATEWAY_MAX_INFLIGHT` unset altogether, the gateway holds every slot
+it knows of, nodes x `TELLICO_GATEWAY_SLOTS` -- right for a node it has to
+itself, such as one two-slot server.
 
-Leads go first. A request with the header `X-Tellico-Role: worker` waits
-while any other request is queued, and worker requests together never hold
-every gateway slot, so a person at a prompt is not stuck behind background
-work. `opencode-tellico` sends the header for its worker agents; requests
-without it are treated as leads. Per user the default
-is one request at a time, which keeps any single caller from occupying the
-whole gateway budget.
+### Classes and fairness
+
+Each request has a class, from `X-Tellico-Class`:
+
+| Class | For | Default for |
+|---|---|---|
+| `interactive` | a person waiting at a prompt | requests with no class or role header |
+| `worker` | an agent's background worker | `X-Tellico-Role: worker` |
+| `batch` | bulk work nobody is watching | -- |
+| `prefetch` | speculative work that may never be used | -- |
+
+Waiting requests are admitted in that order. Within a class the user with the
+fewest requests in flight goes first, then arrival order, so when several
+people wait, one already holding a slot is served after those holding none. A
+request that cannot start for a reason of its own -- its key's limit, or no
+node it may use -- does not hold up those behind it. With three or more
+gateway slots, every class but `interactive` together never holds every slot,
+so a person arriving later is not stuck behind background work. Separately,
+from two slots up, `batch` and `prefetch` together never hold every slot: on a
+two-slot node two workers may run at once, but bulk work leaves one free. With
+a single slot there is nothing to reserve. An unknown class counts as
+if the header were absent. `opencode-tellico` sends `X-Tellico-Role: worker`
+for its worker agents. Per user the default is one request at a time, which
+keeps any single caller from occupying the whole gateway budget.
+
+### Soft slot affinity
+
+Each llama-server runs `TELLICO_GATEWAY_SLOTS` (2) slots, and a slot keeps the
+prompt it last read; another slot can restore it from the server's RAM cache
+only once the first has moved on. A client whose requests share a long prefix
+-- a corpus asked several questions -- sends `X-Tellico-Stream: <id>` on each,
+and on `/v1/chat/completions` and `/v1/completions` the gateway adds
+`id_slot` to the body: the slot that stream used last if it is free, else
+another free slot (the one handed out longest ago), on the stream's last node
+when it can. Free means by the gateway's own count of what it has in flight.
+When it cannot be sure -- a request without a stream is on that node, on a slot
+llama-server picked, or the node is full -- it sets nothing and llama-server
+chooses as before. A body that already has `id_slot` is never changed.
+The last 1,000 streams are remembered. Tunnel users are invisible to the
+gateway, so on a node they share this is a hint, not a guarantee.
+
+### Status
+
+`GET /v1/tellico/status` (also `/tellico/status`, which on a host that runs
+the relay belongs to the relay unless Caddy routes it here) takes a user key
+and returns counts only:
+
+```json
+{"slots": 3, "inflight": 2,
+ "queued": {"interactive": 0, "worker": 1, "batch": 0, "prefetch": 0},
+ "est_wait_s": 12.5, "you": {"inflight": 1, "queued": 0}}
+```
+
+`slots` is the gateway's cap (`MAX_INFLIGHT`). `est_wait_s` is the median
+duration of the last 50 completed requests times the queue ahead of a new
+interactive request, over `slots`; with no slot free the new request counts
+itself as ahead too, and before any request has completed it is 0. No other
+user's name or key is ever in it.
 
 A caller that cannot get a slot within `TELLICO_GATEWAY_QUEUE_TIMEOUT`
 (120s) gets `429` with `Retry-After`. When no node is reachable at all, it
@@ -339,7 +396,8 @@ scripted caller does not.
 | `TELLICO_GATEWAY_BIND` | `127.0.0.1` | Listen address |
 | `TELLICO_GATEWAY_PORT` | `4000` | Listen port |
 | `TELLICO_GATEWAY_NODES` | both tunnel ports | `label=host:port` per node |
-| `TELLICO_GATEWAY_MAX_INFLIGHT` | `3` | Cluster slots the gateway may hold |
+| `TELLICO_GATEWAY_MAX_INFLIGHT` | installer: `3`; unset: nodes x slots | Cluster slots the gateway may hold |
+| `TELLICO_GATEWAY_SLOTS` | `2` | Slots per node (llama-server `--parallel`), for slot affinity and the unset `MAX_INFLIGHT` |
 | `TELLICO_GATEWAY_DEFAULT_MAX_PARALLEL` | `1` | Per-user default, overridden per key |
 | `TELLICO_GATEWAY_QUEUE_TIMEOUT` | `120` | Seconds to wait for a slot before `429` |
 | `TELLICO_GATEWAY_REQUEST_TIMEOUT` | `3600` | Upstream timeout, for long generations |
