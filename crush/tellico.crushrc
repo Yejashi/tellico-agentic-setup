@@ -95,7 +95,7 @@ if [[ -r $tellico_key_file ]]; then
   for tellico_provider in tellico-0 tellico-1 \
     tellico-0-quiet tellico-1-quiet; do
     model add "$tellico_provider/qwen3.8-27b-gsq-iq3s" \
-      --name "Qwen3.8 27B GSQ IQ3_S 128k" \
+      --name "Qwen3.8 27B Q4_K_M 128k" \
       --context-window 131072 \
       --default-max-tokens 32768 \
       --price-input 0 \

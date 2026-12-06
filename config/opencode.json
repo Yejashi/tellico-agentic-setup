@@ -12,7 +12,7 @@
       },
       "models": {
         "qwen3.8-27b-gsq-iq3s": {
-          "name": "Qwen3.8 27B GSQ IQ3_S 128k - Tellico 0",
+          "name": "Qwen3.8 27B Q4_K_M 128k - Tellico 0",
           "temperature": true,
           "reasoning": true,
           "interleaved": {
@@ -119,7 +119,7 @@
           }
         },
         "qwen3.8-27b-gsq-iq3s-quiet": {
-          "name": "Qwen3.8 27B GSQ IQ3_S 128k no-think - Tellico 0",
+          "name": "Qwen3.8 27B Q4_K_M 128k no-think - Tellico 0",
           "temperature": true,
           "reasoning": true,
           "interleaved": {
@@ -178,7 +178,7 @@
       },
       "models": {
         "qwen3.8-27b-gsq-iq3s": {
-          "name": "Qwen3.8 27B GSQ IQ3_S 128k - Tellico 1",
+          "name": "Qwen3.8 27B Q4_K_M 128k - Tellico 1",
           "temperature": true,
           "reasoning": true,
           "interleaved": {
@@ -285,7 +285,7 @@
           }
         },
         "qwen3.8-27b-gsq-iq3s-quiet": {
-          "name": "Qwen3.8 27B GSQ IQ3_S 128k no-think - Tellico 1",
+          "name": "Qwen3.8 27B Q4_K_M 128k no-think - Tellico 1",
           "temperature": true,
           "reasoning": true,
           "interleaved": {
@@ -347,7 +347,7 @@
       },
       "models": {
         "qwen3.8-27b-gsq-iq3s": {
-          "name": "Qwen3.8 27B GSQ IQ3_S 128k - Tellico 0 worker",
+          "name": "Qwen3.8 27B Q4_K_M 128k - Tellico 0 worker",
           "temperature": true,
           "reasoning": true,
           "interleaved": {
@@ -454,7 +454,7 @@
           }
         },
         "qwen3.8-27b-gsq-iq3s-quiet": {
-          "name": "Qwen3.8 27B GSQ IQ3_S 128k no-think - Tellico 0 worker",
+          "name": "Qwen3.8 27B Q4_K_M 128k no-think - Tellico 0 worker",
           "temperature": true,
           "reasoning": true,
           "interleaved": {
@@ -516,7 +516,7 @@
       },
       "models": {
         "qwen3.8-27b-gsq-iq3s": {
-          "name": "Qwen3.8 27B GSQ IQ3_S 128k - Tellico 1 worker",
+          "name": "Qwen3.8 27B Q4_K_M 128k - Tellico 1 worker",
           "temperature": true,
           "reasoning": true,
           "interleaved": {
@@ -623,7 +623,7 @@
           }
         },
         "qwen3.8-27b-gsq-iq3s-quiet": {
-          "name": "Qwen3.8 27B GSQ IQ3_S 128k no-think - Tellico 1 worker",
+          "name": "Qwen3.8 27B Q4_K_M 128k no-think - Tellico 1 worker",
           "temperature": true,
           "reasoning": true,
           "interleaved": {
