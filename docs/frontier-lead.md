@@ -4,6 +4,13 @@ Why `frontier-tellico` is shaped the way it is: what others have measured
 when a hosted frontier model directs cheaper or local models, what was
 measured here, and what is still open. Researched 2026-11-14.
 
+**Decision, 2026-12-06:** the frontier lead is a full agent, not only a
+planner. It reads, edits and runs things itself, and uses the two Qwen
+workers as assistants when they make it faster or keep its context clear.
+The premise is a stronger agent; frontier savings are a by-product. The
+enforced-delegation design described below was replaced after the session
+recorded under "Measured here", 2026-12-06.
+
 **Decision, 2026-11-14:** the lead is `frontier-tellico` in OpenCode, on
 OpenAI's GPT-6.1 Terra (Sol the alternative) at high reasoning effort,
 through a ChatGPT sign-in. Two launchers built first, `claude-tellico` and
@@ -60,10 +67,11 @@ Code itself, while OpenAI allows a ChatGPT plan in OpenCode.
 
 ## How that shaped this repository
 
-- **The lead cannot edit.** `frontier-tellico` denies `edit`, and
-  `plugins/frontier-guard` enforces it again at execution time, because
-  t3code's full-access session rules would otherwise override the deny. This
-  is the one enforcement the evidence asks for.
+- **The lead could not edit (2026-11-14 to 2026-12-06).** `frontier-tellico`
+  denied `edit` and `plugins/frontier-guard` enforced it again at execution
+  time, on the evidence that a lead merely allowed to delegate does not. Both
+  were removed when the goal changed from savings to a stronger agent; see
+  the 2026-12-06 measurements below.
 - **Only the two workers can be dispatched.** The OpenCode task permission
   denies `*`, so no fallback agent can do the work on the frontier model.
 - **Briefs are contracts.** Both prompts require the same brief contents:
@@ -72,6 +80,16 @@ Code itself, while OpenAI allows a ChatGPT plan in OpenCode.
 - **A report is a claim.** The lead checks the diff and the acceptance
   command itself. If a report is missing, it resumes the worker's session
   rather than redoing the work.
+- **Workers execute; the lead judges (2026-12-06).** In one session the lead
+  handed a worker an open-ended health check that included "recommend the
+  next unit". The worker found a failing test about edge-orientation parity
+  in a Rubik's cube solver and spent seven capped 8k-token thinks in a row on
+  the theory, about a minute each. So scouting briefs now ask for facts only.
+  Root causes that need theory stay with the lead, and every brief carries a
+  tool-call budget. A worker that would need such a judgment stops with a
+  `## Blocker:` question, and the lead answers by resuming its session.
+  Workers think at medium (xhigh before), with a 4,096-token cap on each
+  think and 60 steps per task.
 - **Overhead stays local.** Titles, compaction and the Magic Context
   historian run on Qwen. That is also why the frontier window is held to 128k.
 
@@ -96,6 +114,20 @@ Code itself, while OpenAI allows a ChatGPT plan in OpenCode.
 - **Prompt cache.** OpenCode 2.2.5 marks Anthropic requests with the 5-minute
   cache. Neither `settings.cache.ttl` placement in `opencode.json` changed it.
   Claude Code on a subscription caches for an hour by default.
+
+- 2026-12-06, the enforced-delegation design on a real task (continue a
+  Rubik's cube web app; Terra lead, workers at medium thinking with a 4,096-
+  token cap). In about 25 minutes the lead spent about 3k output tokens and
+  the workers about 135k. What worked: fact-only scouting reports in 3-5
+  minutes; the lead worked out the solver's orientation bug and the CSS
+  rotation mapping itself and briefed the conclusions; it caught a worker's
+  false "process killed" report by checking. What did not: the lead could
+  not make a small fix itself, and a worker missing four pattern move
+  sequences the lead could have named spent about ten minutes brute-forcing
+  them (one search used a 12 GB Node heap). Both workers shared one server
+  (compute1 was off), so they evicted each other's prompt cache and 40k-token
+  prompts were re-read at 350-570 tok/s, making steps of 80-180 s. That
+  session led to the 2026-12-06 decision above.
 
 ## Open
 

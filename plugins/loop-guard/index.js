@@ -18,8 +18,8 @@
 // thinking from turns before the latest user message. Without that the
 // template keeps all of it -- OpenCode sends every step's reasoning back --
 // and a stopped loop stayed in the prompt to be copied (2026-10-14).
-// config/opencode.json also caps any one think at 8,192 tokens, so a loop
-// this guard misses still ends.
+// config/opencode.json also caps any one think at 8,192 tokens (4,096 for a
+// worker), so a loop this guard misses still ends.
 //
 // A worker is different. Interrupting it makes its lead's subagent call
 // return at once with only "Subagent cancelled", and anything the worker said

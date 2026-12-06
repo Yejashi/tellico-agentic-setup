@@ -127,7 +127,7 @@ OpenCode gets two primary agents per node and two node-pinned subagents:
 |---|---|
 | `build-tellico-0`, `build-tellico-1` | The default. One agent, one server, no delegation. Reads, edits and runs checks itself. |
 | `orchestrate-tellico-0`, `orchestrate-tellico-1` | Started with `--orchestrate`. Implements, checks and integrates directly; delegates substantial independent work when it helps. Workers may remain idle. |
-| `frontier-tellico` | Started with `--frontier`, or `tab`. A hosted frontier model (GPT-6.1 Terra at high effort by default, or Sol) that plans, briefs the workers, checks their work and integrates it; cannot edit files. |
+| `frontier-tellico` | Started with `--frontier`, or `tab`. A hosted frontier model (GPT-6.1 Terra at high effort by default, or Sol) working as a full agent that also hands units to the two Qwen workers when they make it faster or keep its context clear. |
 | `tellico-worker-0`, `tellico-worker-1` | Subagents the orchestrate and frontier leads dispatch to, one pinned to each node. |
 
 `tab` switches between the primaries inside a session, so the choice at launch
@@ -396,13 +396,15 @@ opencode-tellico 0 --orchestrate --steps 100000
 
 ### Frontier lead
 
-A frontier model plans, decides, briefs and verifies; the two Qwen workers do
-the investigation, reading, editing and test runs. The local model executes a
-well-specified task reliably but weighs broad, ambiguous work poorly; the
-frontier model is the reverse and is the metered part. The lead cannot edit
-files itself, because a frontier lead that is merely *allowed* to delegate
-measurably does not. See [`docs/frontier-lead.md`](docs/frontier-lead.md) for
-the published experience this is built on and what was measured here.
+A frontier model works as a full agent -- it reads, edits and runs things
+itself -- with the two Qwen workers as assistants it sends work to whenever
+they make it faster or keep its context clear: a unit that can run in
+parallel, a lot of code or log to digest into a short report, a decided change
+across many files, a long test run. The local model executes a well-specified
+task reliably but weighs broad, ambiguous work poorly, so judgment, debugging
+and small fixes stay with the frontier model. Frontier usage saved is a
+by-product, not the goal. See [`docs/frontier-lead.md`](docs/frontier-lead.md)
+for the published experience this is built on and what was measured here.
 
 It is `frontier-tellico`, an OpenCode agent, so everything this setup
 configures applies: the workers are real subagents you can watch in the
@@ -426,17 +428,14 @@ its reasoning effort as a model-level default, so t3code, which sends no
 variant of its own, gets it too; a level picked with `ctrl+t` or in t3code's
 picker wins, and OpenCode remembers that pick for the model. `--steps`
 applies to it; `--think` is the workers' setting. The workers think at
-`xhigh` (`TELLICO_WORKER_THINK`).
+`medium` (`TELLICO_WORKER_THINK`).
 
 Its window is held to the workers' 128k, which is required rather than merely
 cheaper: compaction, titles and the Magic Context historian all run on the
 local model. The cap covers the model you name plus Terra and Sol
 (`TELLICO_FRONTIER_CAP` changes the list), for providers this device has a key
 or `opencode auth login` entry for -- capping one without would list its
-models in every picker. The lead cannot edit files: its agent denies `edit`,
-and `plugins/frontier-guard` repeats that at execution time, because t3code's
-full-access mode writes session rules that would otherwise override it.
-`secret-guard` blocks reads of OpenCode's credential store
+models in every picker. `secret-guard` blocks reads of OpenCode's credential store
 (`~/.local/share/opencode/auth.json`), where the sign-in is kept, because the
 workers allow every tool.
 
@@ -597,9 +596,11 @@ For one request:
 /think-xhigh  why does this lock order deadlock under two writers?
 ```
 
-The workers default to `xhigh` (`TELLICO_WORKER_THINK` changes that): they get
-narrow, well-specified tasks, where thinking longer is cheap insurance, while a
-lead's reasoning sits on the critical path of every turn. `--think` applies to
+The workers default to `medium` (`TELLICO_WORKER_THINK` changes that), with
+each think capped at 4,096 tokens and each task at 60 steps: they get narrow,
+well-specified tasks whose judgment calls the lead has already made, and a
+question that needs more thought goes back to the lead as a `## Blocker:`
+rather than into a longer think. `--think` applies to
 the lead and both workers (verified on 2.2.5 for a dispatched worker). `ctrl+t`
 changes the session's model variant, which is the lead's: a worker dispatched
 afterwards still runs at the level the session was launched with, so reach for
@@ -632,8 +633,8 @@ behind and the agent knows to free space or stop.
 Two things in every request keep the model out of thinking loops. It no
 longer re-reads its own earlier turns' thinking, which it used to get back in
 full -- including any loop it had fallen into, which it then copied. And no
-single think can run past 8,192 tokens: the server ends it with a note to act
-instead.
+single think can run past 8,192 tokens (4,096 for a worker): the server ends
+it with a note to act instead.
 
 On top of that, now and then the model still falls into a loop -- the same paragraph of
 deliberation over and over -- and a looping step never ends by itself: it
@@ -1104,16 +1105,14 @@ that t3code's approval modes still apply. Plan mode is OpenCode's stock
 A second instance, **Tellico Frontier** (`TELLICO_T3CODE=frontier`), makes
 `build` the [frontier lead](#frontier-lead) instead: pick a frontier model in
 t3code's model picker -- `openai/gpt-6.1-terra` or `-sol` after signing in to
-OpenAI with `opencode auth login` (a ChatGPT plan works) -- and it plans and
-verifies while the Qwen workers do the edits; t3code shows each worker as a
-child thread. Its reasoning effort is `TELLICO_FRONTIER_EFFORT` (high) unless
+OpenAI with `opencode auth login` (a ChatGPT plan works) -- and it works as a
+full agent that also hands units to the Qwen workers; t3code shows each worker
+as a child thread. Its reasoning effort is `TELLICO_FRONTIER_EFFORT` (high) unless
 you pick a level in t3code. The picker opens on `TELLICO_FRONTIER_MODEL`
 (default Terra) when this device has a credential for it, otherwise on the
 local model; picking a Qwen model there gives a
-Qwen lead that cannot edit. t3code's full-access and auto-accept modes write
-session rules that would let the lead edit anyway, so
-`plugins/frontier-guard` blocks the lead's write tools at execution time;
-the workers are unaffected. Plan mode is still OpenCode's `plan`.
+Qwen lead with the same prompt. Edits follow t3code's own approval mode.
+Plan mode is still OpenCode's `plan`.
 
 Settings given to the instance in t3code -- a name, colour, extra environment
 variables such as `TELLICO_THINK=low`, or turning it off -- survive a rerun.

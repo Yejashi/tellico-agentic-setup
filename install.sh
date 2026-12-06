@@ -476,6 +476,11 @@ install -m 600 "$script_dir/prompts/frontier.md" "$config_dir/prompts/frontier.m
 rm -f "$bin_dir/claude-tellico" "$bin_dir/codex-tellico" \
   "$config_dir/mcp/tellico_workers_mcp.py" "$config_dir/prompts/frontier-mcp.md"
 rmdir "$config_dir/mcp" 2>/dev/null || true
+# plugins/frontier-guard kept the frontier lead from editing files. It was
+# removed on 2026-12-06, when the lead became a full agent that also uses
+# the workers; clean up the copy an earlier install left.
+rm -f "$plugin_dir/frontier-guard/index.js" "$plugin_dir/frontier-guard/package.json"
+rmdir "$plugin_dir/frontier-guard" 2>/dev/null || true
 # What the frontier lead cost and what the workers saved; the bridge refreshes
 # its ledger whenever a Claude or Codex lead starts.
 mkdir -p "$config_dir/savings"
@@ -485,7 +490,7 @@ install -m 755 "$script_dir/bin/tellico-savings" "$bin_dir/tellico-savings"
 # and no build step. They enforce what the prompts can only ask for. Each is a
 # directory with a package.json because OpenCode 2 refuses a bare plugin file;
 # OpenCode 1 accepts either.
-for plugin in secret-guard dispatch-balance compaction-guard disk-guard frontier-guard; do
+for plugin in secret-guard dispatch-balance compaction-guard disk-guard; do
   # A plugin new since the last install has no directory yet.
   mkdir -p "$plugin_dir/$plugin"
   install -m 644 "$script_dir/plugins/$plugin/index.js" "$plugin_dir/$plugin/index.js"

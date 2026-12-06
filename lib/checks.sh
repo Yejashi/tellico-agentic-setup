@@ -945,8 +945,6 @@ plugins/compaction-guard/index.js
 plugins/compaction-guard/package.json
 plugins/disk-guard/index.js
 plugins/disk-guard/package.json
-plugins/frontier-guard/index.js
-plugins/frontier-guard/package.json
 plugins/remote-control/index.js
 plugins/remote-control/protocol.js
 plugins/remote-control/package.json
