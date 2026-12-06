@@ -1,8 +1,9 @@
 # AGENTS.md
 
 Client-side setup that points OpenCode at two self-hosted Qwen3.8-27B servers
-(GSQ-RCO IQ3_S, with a DFlash2 drafter) on the Tellico cluster. This repo installs files onto the client device; it does not
-run the servers.
+(Heretic Q4_K_M with a q4_0 KV cache since 2026-12-05, previously GSQ-RCO IQ3_S; DFlash2 drafter) on the
+Tellico cluster. The served model id is still `qwen3.8-27b-gsq-iq3s`, kept so no client config changes; it
+names the alias, not the quant. This repo installs files onto the client device; it does not run the servers.
 
 ## Commands
 
