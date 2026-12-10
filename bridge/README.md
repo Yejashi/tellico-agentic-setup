@@ -29,8 +29,9 @@ reads `127.0.0.1:18080`.
   it cannot run into the jump host's fail2ban.
 - The gateway agent runs under `caffeinate -s`, so the Mac does not sleep.
   LaunchAgents need the console user to be logged in.
-- `TELLICO_BRIDGE_NODES` (default `0`) lists the nodes to carry. Add `1` when
-  `service.env` runs two nodes again, then rerun `install`.
+- `TELLICO_BRIDGE_NODES` (default `0 1`) lists the nodes to carry. Keep it
+  to the nodes `service.env` runs, then rerun `install`: a forward to a node
+  with no server logs a refused channel on every gateway probe.
 - Update after editing: copy the script to the Mac, then run `tellico-bridge install`.
 
 ## Keys

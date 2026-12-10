@@ -29,7 +29,7 @@ cluster=${TELLICO_BRIDGE_CLUSTER:-tellico}
 gateway=${TELLICO_BRIDGE_GATEWAY:-tellico-vm}
 # Node numbers to carry. Only nodes that service.env actually runs: a forward
 # to a node with no server logs a refused channel for every gateway probe.
-nodes=${TELLICO_BRIDGE_NODES:-0}
+nodes=${TELLICO_BRIDGE_NODES:-0 1}
 base_port=${TELLICO_BRIDGE_BASE_PORT:-18080}
 server_port=${TELLICO_BRIDGE_SERVER_PORT:-8000}
 jump_sock=${TELLICO_BRIDGE_JUMP_SOCKET:-$HOME/.ssh/tellico-bridge-jump.sock}
