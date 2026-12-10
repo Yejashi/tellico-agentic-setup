@@ -7,7 +7,7 @@ Tellico and running a tunnel, a user gets a URL and their own API key:
 curl https://tellico-llm-tunnel.asc200035.projects.jetstream-cloud.org/v1/chat/completions \
   -H "Authorization: Bearer sk-tellico-..." \
   -H 'Content-Type: application/json' \
-  -d '{"model":"qwen3.8-27b-gsq-iq3s","messages":[{"role":"user","content":"hello"}]}'
+  -d '{"model":"qwen3.8-27b","messages":[{"role":"user","content":"hello"}]}'
 ```
 
 It is one process on **one** host you control. That host still runs
@@ -118,7 +118,7 @@ tellico-gateway restart
 One request, one line, no keys:
 
 ```text
-user=alice model=qwen3.8-27b-gsq-iq3s node=node0 status=200 queued=1.0s dur=0.9s stream=0 in=19 out=12
+user=alice model=qwen3.8-27b node=node0 status=200 queued=1.0s dur=0.9s stream=0 in=19 out=12
 ```
 
 `queued` is the time spent waiting for a slot. If it is routinely seconds,
@@ -246,13 +246,14 @@ directly get none of this.
 
 | Model id | Routes to |
 |---|---|
-| `qwen3.8-27b-gsq-iq3s` | either node, whichever has fewer requests in flight |
-| `qwen3.8-27b-gsq-iq3s-node0` | `tellico-compute0` only |
-| `qwen3.8-27b-gsq-iq3s-node1` | `tellico-compute1` only |
+| `qwen3.8-27b` | either node, whichever has fewer requests in flight |
+| `qwen3.8-27b-node0` | `tellico-compute0` only |
+| `qwen3.8-27b-node1` | `tellico-compute1` only |
 
-Earlier models' ids (`qwen3.6-35b-a3b`, `qwen3.8-27b`, and their `-node0`/`-node1` forms) are kept as
-aliases by `TELLICO_GATEWAY_MODEL_ALIASES`, so clients configured before the
-swap keep working.
+Earlier ids (`qwen3.8-27b-gsq-iq3s`, the public id until 2026-12-07 and still
+the cluster servers' own name; `qwen3.6-35b-a3b`; and their `-node0`/`-node1`
+forms) are kept as aliases by `TELLICO_GATEWAY_MODEL_ALIASES`, so clients
+configured before a rename or swap keep working.
 
 Use the pooled name unless the caller is driving both nodes itself, the way
 `opencode-tellico`'s lead and workers do.
@@ -344,8 +345,8 @@ scripted caller does not.
 | `TELLICO_GATEWAY_QUEUE_TIMEOUT` | `120` | Seconds to wait for a slot before `429` |
 | `TELLICO_GATEWAY_REQUEST_TIMEOUT` | `3600` | Upstream timeout, for long generations |
 | `TELLICO_GATEWAY_SMOOTH_MS` | `1000` | Streaming playout buffer; `0` passes tokens straight through |
-| `TELLICO_GATEWAY_MODEL` | `qwen3.8-27b-gsq-iq3s` | Base model id |
-| `TELLICO_GATEWAY_MODEL_ALIASES` | `qwen3.6-35b-a3b qwen3.8-27b` | Old ids that still route to it, space-separated |
+| `TELLICO_GATEWAY_MODEL` | `qwen3.8-27b` | Base model id |
+| `TELLICO_GATEWAY_MODEL_ALIASES` | `qwen3.8-27b-gsq-iq3s qwen3.6-35b-a3b qwen3-vl-8b` | Old ids that still route to it, space-separated |
 | `TELLICO_GATEWAY_CONTEXT` | from `opencode.json` | Context advertised on `/v1/models` |
 | `TELLICO_GATEWAY_MULTIMODAL` | `1` | `1` lists the cluster models with `"multimodal"` capability on `/v1/models`; `0` once the servers stop loading a vision projector |
 | `TELLICO_GATEWAY_VISION` | empty | `name=host:port` of a separate vision model on this host; empty for none |

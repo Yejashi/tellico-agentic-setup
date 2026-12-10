@@ -9,7 +9,7 @@ pointing it at the base URL.
 ```text
 base URL   https://HOST/v1          (as given to you)
 API key    sk-tellico-...           (yours; do not share it)
-model      qwen3.8-27b-gsq-iq3s
+model      qwen3.8-27b
 ```
 
 ## curl
@@ -19,7 +19,7 @@ curl "$TELLICO_BASE_URL/chat/completions" \
   -H "Authorization: Bearer $TELLICO_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{
-    "model": "qwen3.8-27b-gsq-iq3s",
+    "model": "qwen3.8-27b",
     "messages": [{"role": "user", "content": "Explain NVLink in two sentences."}]
   }'
 ```
@@ -34,7 +34,7 @@ from openai import OpenAI
 client = OpenAI(base_url="https://HOST/v1", api_key="sk-tellico-...")
 
 response = client.chat.completions.create(
-    model="qwen3.8-27b-gsq-iq3s",
+    model="qwen3.8-27b",
     messages=[{"role": "user", "content": "Explain NVLink in two sentences."}],
 )
 print(response.choices[0].message.content)
@@ -103,7 +103,7 @@ one at a time — a second simultaneous request waits rather than failing.
 | Status | Meaning | What to do |
 |---|---|---|
 | `401` | Key not recognised, or revoked | Ask the operator for a new one |
-| `404` | Unknown model id | Use `qwen3.8-27b-gsq-iq3s` |
+| `404` | Unknown model id | Use `qwen3.8-27b` |
 | `429` | No slot came free in time | Retry with backoff; honour `Retry-After` |
 | `503` | No model server is up | The cluster allocation has ended; tell the operator |
 | `502` | A node dropped mid-request | Retry once; it routes to the other node |

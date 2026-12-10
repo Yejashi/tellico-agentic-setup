@@ -86,12 +86,16 @@ SLURM_JOB = _env("TELLICO_GATEWAY_SLURM_JOB", "qwen38-api")
 DRAIN_SECONDS = _env_int("TELLICO_GATEWAY_DRAIN_SECONDS", 600)
 DRAIN_EVERY = _env_int("TELLICO_GATEWAY_DRAIN_EVERY", 60)
 
-MODEL = _env("TELLICO_GATEWAY_MODEL", "qwen3.8-27b-gsq-iq3s")
+MODEL = _env("TELLICO_GATEWAY_MODEL", "qwen3.8-27b")
 # Earlier model ids that still route to MODEL, so a client configured before a
 # model swap keeps working instead of getting a 404. Space-separated.
 # qwen3-vl-8b was the CPU vision model retired from the Jetstream host on
 # 2026-11-14; MODEL reads images itself, so that name now goes to it.
-MODEL_ALIASES = _env("TELLICO_GATEWAY_MODEL_ALIASES", "qwen3.6-35b-a3b qwen3.8-27b qwen3-vl-8b").split()
+# qwen3.8-27b-gsq-iq3s was the public id until 2026-12-07, when the gateway
+# took the shorter qwen3.8-27b; the cluster servers still use the long one.
+MODEL_ALIASES = _env(
+    "TELLICO_GATEWAY_MODEL_ALIASES", "qwen3.8-27b-gsq-iq3s qwen3.6-35b-a3b qwen3-vl-8b"
+).split()
 
 # Live state for tellico-gateway monitor. A file rather than an HTTP endpoint
 # because the port is published to the internet and this carries user names.

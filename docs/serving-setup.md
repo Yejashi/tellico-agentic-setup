@@ -15,7 +15,7 @@ the cluster that day; the raw results are in
 |---|---|
 | Model | Qwen3.8-27B, ISTA-DASLab GSQ-RCO `IQ3_S` (non-uniform per-tensor quantisation, 11.77 GB) |
 | Speculative decoding | Qwen3.8-27B DFlash2 drafter (Q4_K_M), draft length 7 |
-| Model id | `qwen3.8-27b-gsq-iq3s` (the gateway also accepts `qwen3.6-35b-a3b` and `qwen3.8-27b`) |
+| Model id | `qwen3.8-27b-gsq-iq3s` on the cluster servers; the gateway's public id is `qwen3.8-27b` and it also accepts `qwen3.8-27b-gsq-iq3s` and `qwen3.6-35b-a3b` |
 | Runtime | our `llama.cpp-v100` fork, `--split-mode tensor` over both V100s of a node; frozen build `tellico-v100/builds/tellico-dev-r6` |
 | Servers | one `llama-server` per GPU node, spanning both V100s, `tellico-compute0` and `tellico-compute1` |
 | Slots | 2 per node, 4 cluster-wide |
