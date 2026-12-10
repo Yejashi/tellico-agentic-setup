@@ -1,0 +1,194 @@
+#!/bin/sh
+# tellico-bridge: carry the Tellico model servers from a machine inside the
+# UTK network out to the gateway host.
+#
+# Since 2026-12-10 the Tellico nodes are on a private network behind a jump
+# host (tellico.icl.utk.edu), and UTK's firewall drops SSH from off campus, so
+# the gateway VM can no longer hold its own tunnel. A machine on campus holds
+# it instead:
+#
+#   login        one SSH master to the jump host. The jump host has no home
+#                directory for us, so it takes a password; this is the only
+#                step that asks for one, and everything below rides on it.
+#   run-cluster  -L 127.0.0.1:1808N -> tellico-computeN:8000, through that
+#                master. Key auth on the head node. Run by launchd.
+#   run-gateway  -R 127.0.0.1:1808N on the gateway host -> 127.0.0.1:1808N
+#                here, so the gateway sees the same loopback ports the old
+#                tunnel gave it. Key auth. Run by launchd, under caffeinate.
+#
+# run-cluster never tries to reach the jump host without the master: a
+# password-less retry loop there would look like a brute-force attempt to its
+# fail2ban.
+#
+# Usage: tellico-bridge install|login|status|stop|uninstall
+#                       |run-cluster|run-gateway
+set -u
+
+jump=${TELLICO_BRIDGE_JUMP:-tellico-gw}
+cluster=${TELLICO_BRIDGE_CLUSTER:-tellico}
+gateway=${TELLICO_BRIDGE_GATEWAY:-tellico-vm}
+# Node numbers to carry. Only nodes that service.env actually runs: a forward
+# to a node with no server logs a refused channel for every gateway probe.
+nodes=${TELLICO_BRIDGE_NODES:-0}
+base_port=${TELLICO_BRIDGE_BASE_PORT:-18080}
+server_port=${TELLICO_BRIDGE_SERVER_PORT:-8000}
+jump_sock=${TELLICO_BRIDGE_JUMP_SOCKET:-$HOME/.ssh/tellico-bridge-jump.sock}
+
+label_cluster=tellico.bridge.cluster
+label_gateway=tellico.bridge.gateway
+agents_dir=$HOME/Library/LaunchAgents
+logs_dir=$HOME/Library/Logs
+
+keepalive="-o ServerAliveInterval=30 -o ServerAliveCountMax=3"
+
+die() {
+  echo "tellico-bridge: $*" >&2
+  exit 1
+}
+
+jump_alive() {
+  ssh -S "$jump_sock" -O check "$jump" >/dev/null 2>&1
+}
+
+forward_args() {
+  # $1 = L or R
+  args=""
+  for n in $nodes; do
+    port=$((base_port + n))
+    if [ "$1" = L ]; then
+      args="$args -L 127.0.0.1:$port:tellico-compute$n:$server_port"
+    else
+      args="$args -R 127.0.0.1:$port:127.0.0.1:$port"
+    fi
+  done
+  echo "$args"
+}
+
+run_cluster() {
+  if ! jump_alive; then
+    echo "$(date '+%F %T') jump host not logged in; run: tellico-bridge login" >&2
+    sleep 60
+    exit 1
+  fi
+  # ProxyCommand on the command line beats a ProxyJump in ssh_config, and
+  # routes the hop through the logged-in master instead of a new login.
+  # shellcheck disable=SC2046
+  exec ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes $keepalive \
+    -o "ProxyCommand=ssh -o BatchMode=yes -S $jump_sock -W %h:%p $jump" \
+    $(forward_args L) "$cluster"
+}
+
+run_gateway() {
+  wrap=""
+  if command -v caffeinate >/dev/null 2>&1; then
+    # -s: no system sleep while the bridge runs (on AC power, which a desktop is).
+    wrap="caffeinate -s"
+  fi
+  # shellcheck disable=SC2046,SC2086
+  exec $wrap ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes $keepalive \
+    $(forward_args R) "$gateway"
+}
+
+kick() {
+  for label in $label_cluster $label_gateway; do
+    launchctl kickstart -k "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+  done
+}
+
+login() {
+  if jump_alive; then
+    echo "jump host: already logged in"
+  else
+    echo "Logging in to the jump host ($jump). This is the Tellico password."
+    ssh -f -N -M -S "$jump_sock" -o ControlPersist=yes $keepalive "$jump" ||
+      die "login to $jump failed"
+    echo "jump host: logged in"
+  fi
+  kick
+}
+
+write_plist() {
+  # $1 = label, $2 = run command
+  cat > "$agents_dir/$1.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>$1</string>
+  <key>ProgramArguments</key>
+  <array><string>/bin/sh</string><string>$self</string><string>$2</string></array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>TELLICO_BRIDGE_NODES</key><string>$nodes</string>
+    <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>30</integer>
+  <key>StandardOutPath</key><string>$logs_dir/$1.log</string>
+  <key>StandardErrorPath</key><string>$logs_dir/$1.log</string>
+</dict>
+</plist>
+EOF
+}
+
+install_agents() {
+  [ "$(uname -s)" = Darwin ] || die "install sets up launchd agents; this is not macOS"
+  mkdir -p "$agents_dir" "$logs_dir"
+  write_plist $label_cluster run-cluster
+  write_plist $label_gateway run-gateway
+  for label in $label_cluster $label_gateway; do
+    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+    launchctl bootstrap "gui/$(id -u)" "$agents_dir/$label.plist" ||
+      die "could not load $label"
+  done
+  echo "installed $label_cluster and $label_gateway (nodes: $nodes)"
+  jump_alive || echo "next: tellico-bridge login"
+}
+
+agent_state() {
+  launchctl print "gui/$(id -u)/$1" 2>/dev/null |
+    sed -n 's/^[[:space:]]*state = //p' | head -n 1
+}
+
+status() {
+  if jump_alive; then
+    echo "jump host      logged in"
+  else
+    echo "jump host      NOT logged in -- run: tellico-bridge login"
+  fi
+  echo "cluster agent  $(agent_state $label_cluster || true)"
+  echo "gateway agent  $(agent_state $label_gateway || true)"
+  for n in $nodes; do
+    port=$((base_port + n))
+    health=$(curl -s -m 5 "http://127.0.0.1:$port/health" 2>/dev/null)
+    echo "node $n         ${health:-unreachable} (127.0.0.1:$port)"
+  done
+}
+
+stop() {
+  for label in $label_cluster $label_gateway; do
+    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+  done
+  ssh -S "$jump_sock" -O exit "$jump" >/dev/null 2>&1 || true
+  echo "stopped (run install to start the agents again)"
+}
+
+case "$0" in
+  /*) self=$0 ;;
+  *) self=$(pwd)/$0 ;;
+esac
+
+case "${1:-status}" in
+  install) install_agents ;;
+  login) login ;;
+  status) status ;;
+  stop) stop ;;
+  uninstall)
+    stop
+    rm -f "$agents_dir/$label_cluster.plist" "$agents_dir/$label_gateway.plist"
+    ;;
+  run-cluster) run_cluster ;;
+  run-gateway) run_gateway ;;
+  *) die "usage: tellico-bridge install|login|status|stop|uninstall" ;;
+esac

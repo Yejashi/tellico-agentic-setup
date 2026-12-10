@@ -201,7 +201,11 @@ all of them.
   -- so it cannot be served under a path prefix. `/v1/*` and `/health` belong
   to the gateway and must keep their own proxy route above the catch-all.
 - `bin/tellico-qwen-tunnel` owns the SSH control socket and port forwards.
-  Everything else goes through it; do not open ad-hoc tunnels.
+  Everything else goes through it; do not open ad-hoc tunnels. The one
+  exception is `bridge/tellico-bridge`: since 2026-12-10 the cluster sits behind
+  a password-only jump host that the off-campus gateway VM cannot reach, so a
+  Mac mini on the UTK network carries `127.0.0.1:18080` to the VM by reverse
+  forward and the VM's own tunnel is disabled. See `bridge/README.md`.
 - Codex *running the Qwen model* was evaluated and rejected, so do not reach
   for that again: 0.153.4
   exposes no spawn, task or agent tool to the model even with
