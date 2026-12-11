@@ -20,13 +20,25 @@ reads `127.0.0.1:18080`.
   `tellico-gw`, `tellico`, `tellico-vm`), and two launchd agents,
   `tellico.bridge.cluster` and `tellico.bridge.gateway`, logging to
   `~/Library/Logs/`.
-- `tellico-bridge login` is the only step that asks for a password: it opens
-  one long-lived SSH master to the jump host, and the cluster agent rides on
-  it. Rerun it whenever `status` says the jump host is not logged in, which
-  happens after a network drop, a jump-host reboot or a Mac reboot. From
+- `tellico-bridge login` opens one long-lived SSH master to the jump host,
+  and the cluster agent rides on it. The jump host drops that session now and
+  then (the first one lasted ~7.5 h, on 2026-12-10), so the Tellico password
+  is kept in the Mac's login Keychain (service `tellico-bridge-jump`). When
+  the master dies, the cluster agent logs in again with it through
+  `SSH_ASKPASS`, which answers only a password prompt. Measured 2026-12-11:
+  about 2 s.
+- That automatic login is kept timid so it cannot trip the jump host's
+  fail2ban. It makes at most one attempt per 5 minutes
+  (`TELLICO_BRIDGE_RETRY`) and sends one password per attempt. Once the
+  password is rejected it stops trying until a person succeeds. `status`
+  shows `auto-login OFF` in that case.
+- After a Tellico password change, run `tellico-bridge set-password` and then
+  `tellico-bridge login` in Terminal on the Mac. Over SSH the login Keychain
+  is locked, so `set-password` fails there unless you run
+  `security unlock-keychain` first. The launchd agents run in the GUI
+  session, where it is unlocked. `forget-password` removes the stored
+  password; after that, every drop needs a manual `login` again. From
   another machine: `ssh -t bbogale@<mac> '~/.local/bin/tellico-bridge login'`.
-- The cluster agent never tries the jump host without that master, so that
-  it cannot run into the jump host's fail2ban.
 - The gateway agent runs under `caffeinate -s`, so the Mac does not sleep.
   LaunchAgents need the console user to be logged in.
 - `TELLICO_BRIDGE_NODES` (default `0 1`) lists the nodes to carry. Keep it

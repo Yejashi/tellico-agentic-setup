@@ -10,19 +10,38 @@
 #   login        one SSH master to the jump host. The jump host has no home
 #                directory for us, so it takes a password; this is the only
 #                step that asks for one, and everything below rides on it.
+#   set-password store that password in the login Keychain, so run-cluster
+#                can log in again by itself when the jump host drops the
+#                master (it did after ~7.5 h on 2026-12-10).
 #   run-cluster  -L 127.0.0.1:1808N -> tellico-computeN:8000, through that
 #                master. Key auth on the head node. Run by launchd.
 #   run-gateway  -R 127.0.0.1:1808N on the gateway host -> 127.0.0.1:1808N
 #                here, so the gateway sees the same loopback ports the old
 #                tunnel gave it. Key auth. Run by launchd, under caffeinate.
 #
-# run-cluster never tries to reach the jump host without the master: a
-# password-less retry loop there would look like a brute-force attempt to its
-# fail2ban.
+# Automatic re-login is deliberately timid, because a retry loop against the
+# jump host would look like a brute-force attempt to its fail2ban: at most one
+# attempt per TELLICO_BRIDGE_RETRY seconds (300), one password per attempt,
+# and after a rejected password none at all until `login` or `set-password`
+# succeeds. Without a stored password run-cluster never touches the jump host.
 #
-# Usage: tellico-bridge install|login|status|stop|uninstall
-#                       |run-cluster|run-gateway
+# Usage: tellico-bridge install|login|set-password|forget-password|status
+#                       |stop|uninstall|run-cluster|run-gateway
 set -u
+
+kc_service=tellico-bridge-jump
+kc_account=${TELLICO_BRIDGE_KC_ACCOUNT:-$(id -un)}
+
+# ssh runs this same script as its SSH_ASKPASS during an automatic login.
+# Answer only a password prompt; anything else (a second factor, a host-key
+# question) gets nothing, so the login fails instead of guessing.
+if [ -n "${TELLICO_BRIDGE_ASKPASS:-}" ]; then
+  case "${1:-}" in
+    *[Pp]assword*)
+      exec security find-generic-password -s "$kc_service" -a "$kc_account" -w ;;
+  esac
+  exit 1
+fi
 
 jump=${TELLICO_BRIDGE_JUMP:-tellico-gw}
 cluster=${TELLICO_BRIDGE_CLUSTER:-tellico}
@@ -33,6 +52,9 @@ nodes=${TELLICO_BRIDGE_NODES:-0 1}
 base_port=${TELLICO_BRIDGE_BASE_PORT:-18080}
 server_port=${TELLICO_BRIDGE_SERVER_PORT:-8000}
 jump_sock=${TELLICO_BRIDGE_JUMP_SOCKET:-$HOME/.ssh/tellico-bridge-jump.sock}
+
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/tellico-bridge
+retry_secs=${TELLICO_BRIDGE_RETRY:-300}
 
 label_cluster=tellico.bridge.cluster
 label_gateway=tellico.bridge.gateway
@@ -64,9 +86,62 @@ forward_args() {
   echo "$args"
 }
 
+log() {
+  echo "$(date '+%F %T') $*" >&2
+}
+
+open_master() {
+  # shellcheck disable=SC2086
+  ssh -f -N -M -S "$jump_sock" -o ControlPersist=yes $keepalive "$@" "$jump"
+}
+
+have_password() {
+  security find-generic-password -s "$kc_service" -a "$kc_account" \
+    >/dev/null 2>&1
+}
+
+auto_login() {
+  if [ -e "$state_dir/auth-failed" ]; then
+    log "auto-login is off: the stored password was rejected" \
+      "($(cat "$state_dir/auth-failed")). Run: tellico-bridge set-password; tellico-bridge login"
+    return 1
+  fi
+  if ! have_password; then
+    log "jump host not logged in, and no password in the Keychain; run: tellico-bridge login"
+    return 1
+  fi
+  now=$(date +%s)
+  last=$(cat "$state_dir/last-attempt" 2>/dev/null || echo 0)
+  case "$last" in *[!0-9]* | '') last=0 ;; esac
+  if [ $((now - last)) -lt "$retry_secs" ]; then
+    log "jump host not logged in; next automatic login in $((retry_secs - now + last)) s"
+    return 1
+  fi
+  mkdir -p "$state_dir"
+  echo "$now" > "$state_dir/last-attempt"
+  log "jump host not logged in; logging in with the stored password"
+  # Output goes to a file, not a pipe: ssh -f keeps its descriptors open in
+  # the background, so a command substitution would never return.
+  if TELLICO_BRIDGE_ASKPASS=1 SSH_ASKPASS="$self" SSH_ASKPASS_REQUIRE=force \
+    open_master -o NumberOfPasswordPrompts=1 -o StrictHostKeyChecking=yes \
+      -o PreferredAuthentications=keyboard-interactive,password \
+      -o ConnectTimeout=30 </dev/null >"$state_dir/login.out" 2>&1 &&
+    jump_alive; then
+    log "jump host: logged in automatically"
+    return 0
+  fi
+  if grep -q 'Permission denied' "$state_dir/login.out" 2>/dev/null; then
+    date '+%F %T' > "$state_dir/auth-failed"
+    log "the jump host rejected the stored password; auto-login is now off." \
+      "Run: tellico-bridge set-password; tellico-bridge login"
+  else
+    log "automatic login failed: $(tail -n 1 "$state_dir/login.out" 2>/dev/null)"
+  fi
+  return 1
+}
+
 run_cluster() {
-  if ! jump_alive; then
-    echo "$(date '+%F %T') jump host not logged in; run: tellico-bridge login" >&2
+  if ! jump_alive && ! auto_login; then
     sleep 60
     exit 1
   fi
@@ -100,11 +175,31 @@ login() {
     echo "jump host: already logged in"
   else
     echo "Logging in to the jump host ($jump). This is the Tellico password."
-    ssh -f -N -M -S "$jump_sock" -o ControlPersist=yes $keepalive "$jump" ||
-      die "login to $jump failed"
+    open_master || die "login to $jump failed"
     echo "jump host: logged in"
   fi
+  # A person just logged in, so the password question is settled: let the
+  # agent try the stored one again next time.
+  rm -f "$state_dir/auth-failed" "$state_dir/last-attempt"
   kick
+}
+
+set_password() {
+  echo "Storing the Tellico password in the login Keychain ($kc_service)."
+  # -w last means security prompts for it, so it never sits in argv.
+  if ! security add-generic-password -U -a "$kc_account" -s "$kc_service" \
+    -l "Tellico jump host (tellico-bridge)" -T /usr/bin/security -w; then
+    die "could not write the Keychain. Over SSH it is usually locked:" \
+      "run 'security unlock-keychain' first (the Mac login password), or run this in Terminal on the Mac"
+  fi
+  rm -f "$state_dir/auth-failed" "$state_dir/last-attempt"
+  echo "stored; the cluster agent will use it the next time the jump host drops"
+}
+
+forget_password() {
+  security delete-generic-password -s "$kc_service" -a "$kc_account" \
+    >/dev/null 2>&1 || die "could not delete it (locked Keychain over SSH? see set-password)"
+  echo "removed; the jump host now needs tellico-bridge login after every drop"
 }
 
 write_plist() {
@@ -157,6 +252,15 @@ status() {
   else
     echo "jump host      NOT logged in -- run: tellico-bridge login"
   fi
+  if [ -e "$state_dir/auth-failed" ]; then
+    echo "auto-login     OFF: stored password rejected $(cat "$state_dir/auth-failed")"
+  else
+    # Over SSH the Keychain usually reads as locked, so report what the agent
+    # last did rather than probing it from here.
+    last_auto=$(grep -E 'logged in automatically|automatic login failed|no password in the Keychain' \
+      "$logs_dir/$label_cluster.log" 2>/dev/null | tail -n 1 | cut -c 1-100)
+    echo "auto-login     ${last_auto:-not needed yet}"
+  fi
   echo "cluster agent  $(agent_state $label_cluster || true)"
   echo "gateway agent  $(agent_state $label_gateway || true)"
   for n in $nodes; do
@@ -182,6 +286,8 @@ esac
 case "${1:-status}" in
   install) install_agents ;;
   login) login ;;
+  set-password) set_password ;;
+  forget-password) forget_password ;;
   status) status ;;
   stop) stop ;;
   uninstall)
@@ -190,5 +296,5 @@ case "${1:-status}" in
     ;;
   run-cluster) run_cluster ;;
   run-gateway) run_gateway ;;
-  *) die "usage: tellico-bridge install|login|status|stop|uninstall" ;;
+  *) die "usage: tellico-bridge install|login|set-password|forget-password|status|stop|uninstall" ;;
 esac
