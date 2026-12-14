@@ -3,8 +3,10 @@
 Since 2026-12-10 the Tellico nodes sit on a private network behind a jump host
 (`tellico.icl.utk.edu`, password only for us), and UTK's firewall drops SSH from
 off campus. The Jetstream gateway VM can therefore no longer hold its own
-tunnel. A machine on the UTK network holds it instead: today the Mac mini
-`M6LC9N6142` (account `bbogale`).
+tunnel. A machine on the UTK network holds it instead. That was the Mac mini
+`M6LC9N6142` (account `bbogale`) from 2026-12-10. Since 2026-12-14, when the
+Mac went offline, it is the Linux lab PC (`lab-pc`, user `yejashi`, on campus
+Wi-Fi). The same script runs on both.
 
 ```
 VM 127.0.0.1:18080 --(-R, Mac's key)--> Mac 127.0.0.1:18080
@@ -29,9 +31,15 @@ reads `127.0.0.1:18080`.
   about 2 s.
 - That automatic login is kept timid so it cannot trip the jump host's
   fail2ban. It makes at most one attempt per 5 minutes
-  (`TELLICO_BRIDGE_RETRY`) and sends one password per attempt. Once the
-  password is rejected it stops trying until a person succeeds. `status`
-  shows `auto-login OFF` in that case.
+  (`TELLICO_BRIDGE_RETRY`) and sends one password per attempt. After a
+  rejected password it slows down rather than stopping: 15 min, 30 min, 1 h,
+  then every 2 h, until a login succeeds. `status` shows `auto-login backing
+  off` meanwhile. It used to stop for good on the first rejection; on
+  2026-12-11 the jump host restarted (connections refused at 12:10) and
+  turned down the correct password at 12:15, which kept the service down
+  until a manual login at 12:48.
+- If the Keychain will not release the password (locked), the agent does not
+  contact the jump host at all, and that is not counted as a rejection.
 - After a Tellico password change, run `tellico-bridge set-password` and then
   `tellico-bridge login` in Terminal on the Mac. Over SSH the login Keychain
   is locked, so `set-password` fails there unless you run
@@ -46,11 +54,37 @@ reads `127.0.0.1:18080`.
   with no server logs a refused channel on every gateway probe.
 - Update after editing: copy the script to the Mac, then run `tellico-bridge install`.
 
+## On a Linux machine
+
+- `TELLICO_BRIDGE_GATEWAY=exouser@<vm> tellico-bridge install` writes two
+  systemd user units, `tellico-bridge-cluster` and `tellico-bridge-gateway`,
+  and enables them (`Restart=always`, every 30 s). They also start at boot
+  without a login when lingering is on (`loginctl enable-linger`); `install`
+  warns when it is off. The values of `TELLICO_BRIDGE_JUMP`, `_CLUSTER`,
+  `_GATEWAY` and `_NODES` at install time are written into the units. Logs:
+  `journalctl --user -u tellico-bridge-cluster -u tellico-bridge-gateway`.
+- The password lives in `~/.config/tellico-bridge/jump-password`, mode 600 in
+  a mode-700 directory (`TELLICO_BRIDGE_PASSWORD_FILE` to move it).
+  `set-password` prompts for it without echo; `forget-password` deletes it.
+- The gateway unit runs under `systemd-inhibit --what=sleep:idle` when polkit
+  grants that, and without it otherwise.
+- Every forwarding connection runs with `ControlMaster=no` and
+  `ControlPath=none`. Otherwise a user's `Host *` `ControlMaster auto` plus
+  `ControlPersist` (the lab PC has both) would hand the forwards to a
+  background master that systemd cannot see.
+
+Both machines can run at once. The VM lets only one hold `127.0.0.1:18080`,
+so the other's gateway side fails `ExitOnForwardFailure` and retries every
+30 s. That makes it a hot standby: if the active one drops, the VM frees the
+port within about 90 s and the standby takes it.
+
 ## Keys
 
 The Mac's key is restricted at both ends: on the VM to
 `restrict,port-forwarding,permitlisten="127.0.0.1:18080"` (and 18081); on the
 head node to `permitopen="tellico-computeN:8000"`. It has no shell at either end.
+The lab PC uses its owner's ordinary key, which already had full access to
+both ends, so nothing was added there.
 
 ## On the VM
 

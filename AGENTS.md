@@ -204,8 +204,9 @@ all of them.
   Everything else goes through it; do not open ad-hoc tunnels. The one
   exception is `bridge/tellico-bridge`: since 2026-12-10 the cluster sits behind
   a password-only jump host that the off-campus gateway VM cannot reach, so a
-  Mac mini on the UTK network carries `127.0.0.1:18080` to the VM by reverse
-  forward and the VM's own tunnel is disabled. See `bridge/README.md`.
+  machine on the UTK network (the Mac mini, or since 2026-12-14 the Linux lab
+  PC) carries `127.0.0.1:18080` to the VM by reverse forward and the VM's own
+  tunnel is disabled. See `bridge/README.md`.
 - Codex *running the Qwen model* was evaluated and rejected, so do not reach
   for that again: 0.153.4
   exposes no spawn, task or agent tool to the model even with

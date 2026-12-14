@@ -10,27 +10,42 @@
 #   login        one SSH master to the jump host. The jump host has no home
 #                directory for us, so it takes a password; this is the only
 #                step that asks for one, and everything below rides on it.
-#   set-password store that password in the login Keychain, so run-cluster
-#                can log in again by itself when the jump host drops the
-#                master (it did after ~7.5 h on 2026-12-10).
+#   set-password store that password (macOS: the login Keychain; Linux: a
+#                mode-600 file), so run-cluster can log in again by itself
+#                when the jump host drops the master (it did after ~7.5 h on
+#                2026-12-10).
 #   run-cluster  -L 127.0.0.1:1808N -> tellico-computeN:8000, through that
 #                master. Key auth on the head node. Run by launchd.
 #   run-gateway  -R 127.0.0.1:1808N on the gateway host -> 127.0.0.1:1808N
 #                here, so the gateway sees the same loopback ports the old
-#                tunnel gave it. Key auth. Run by launchd, under caffeinate.
+#                tunnel gave it. Key auth. Run by launchd under caffeinate on
+#                macOS, or by systemd --user under systemd-inhibit on Linux.
+#
+# Two machines may both run it: the gateway host lets only one hold each
+# port, so the other's run-gateway keeps failing and retrying, which makes it
+# a hot standby.
 #
 # Automatic re-login is deliberately timid, because a retry loop against the
 # jump host would look like a brute-force attempt to its fail2ban: at most one
-# attempt per TELLICO_BRIDGE_RETRY seconds (300), one password per attempt,
-# and after a rejected password none at all until `login` or `set-password`
-# succeeds. Without a stored password run-cluster never touches the jump host.
+# attempt per TELLICO_BRIDGE_RETRY seconds (300), one password per attempt.
+# After a rejected password it slows down instead of stopping: 15 min, 30 min,
+# 1 h, then every 2 h, until a login succeeds (see reject_wait). Without a
+# stored password, or with a Keychain that will not release it, run-cluster
+# never touches the jump host.
 #
 # Usage: tellico-bridge install|login|set-password|forget-password|status
 #                       |stop|uninstall|run-cluster|run-gateway
 set -u
 
+os_name=$(uname -s)
 kc_service=tellico-bridge-jump
 kc_account=${TELLICO_BRIDGE_KC_ACCOUNT:-$(id -un)}
+pw_file=${TELLICO_BRIDGE_PASSWORD_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/tellico-bridge/jump-password}
+if [ "$os_name" = Darwin ]; then
+  pw_store="the Keychain"
+else
+  pw_store=$pw_file
+fi
 
 # ssh runs this same script as its SSH_ASKPASS during an automatic login.
 # Answer only a password prompt; anything else (a second factor, a host-key
@@ -38,7 +53,10 @@ kc_account=${TELLICO_BRIDGE_KC_ACCOUNT:-$(id -un)}
 if [ -n "${TELLICO_BRIDGE_ASKPASS:-}" ]; then
   case "${1:-}" in
     *[Pp]assword*)
-      exec security find-generic-password -s "$kc_service" -a "$kc_account" -w ;;
+      if [ "$os_name" = Darwin ]; then
+        exec security find-generic-password -s "$kc_service" -a "$kc_account" -w
+      fi
+      exec cat "$pw_file" ;;
   esac
   exit 1
 fi
@@ -56,12 +74,22 @@ jump_sock=${TELLICO_BRIDGE_JUMP_SOCKET:-$HOME/.ssh/tellico-bridge-jump.sock}
 state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/tellico-bridge
 retry_secs=${TELLICO_BRIDGE_RETRY:-300}
 
-label_cluster=tellico.bridge.cluster
-label_gateway=tellico.bridge.gateway
+if [ "$os_name" = Darwin ]; then
+  label_cluster=tellico.bridge.cluster
+  label_gateway=tellico.bridge.gateway
+else
+  label_cluster=tellico-bridge-cluster
+  label_gateway=tellico-bridge-gateway
+fi
 agents_dir=$HOME/Library/LaunchAgents
 logs_dir=$HOME/Library/Logs
+units_dir=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 
 keepalive="-o ServerAliveInterval=30 -o ServerAliveCountMax=3"
+# A user's "Host * / ControlMaster auto / ControlPersist" would hand the
+# forwards to a background master that the service manager cannot see, so the
+# forwarding connections never share.
+noshare="-o ControlMaster=no -o ControlPath=none"
 
 die() {
   echo "tellico-bridge: $*" >&2
@@ -96,25 +124,71 @@ open_master() {
 }
 
 have_password() {
-  security find-generic-password -s "$kc_service" -a "$kc_account" \
-    >/dev/null 2>&1
+  if [ "$os_name" = Darwin ]; then
+    security find-generic-password -s "$kc_service" -a "$kc_account" \
+      >/dev/null 2>&1
+  else
+    [ -s "$pw_file" ]
+  fi
+}
+
+# The item can exist while the Keychain refuses to hand the password over (a
+# locked Keychain). ssh would then send nothing and still be refused, which
+# looks exactly like a wrong password, so check before going near the jump host.
+can_read_password() {
+  if [ "$os_name" = Darwin ]; then
+    security find-generic-password -s "$kc_service" -a "$kc_account" -w \
+      >/dev/null 2>&1
+  else
+    [ -r "$pw_file" ]
+  fi
+}
+
+rejections() {
+  n=$(cat "$state_dir/rejections" 2>/dev/null || echo 0)
+  case "$n" in *[!0-9]* | '') n=0 ;; esac
+  echo "$n"
+}
+
+# Seconds to wait after the Nth rejected password in a row. A rejection is
+# not proof the password is wrong: on 2026-12-11 the jump host restarted,
+# refused connections at 12:10 and turned down the correct password at 12:15
+# while it was still coming up. Stopping for good on that one answer kept the
+# service down until a person logged in. So keep trying, slowly: at most one
+# password per two hours once the first hour has passed, far below anything
+# fail2ban counts.
+reject_wait() {
+  case "$1" in
+    0) echo "$retry_secs" ;;
+    1) echo 900 ;;
+    2) echo 1800 ;;
+    3) echo 3600 ;;
+    *) echo 7200 ;;
+  esac
 }
 
 auto_login() {
-  if [ -e "$state_dir/auth-failed" ]; then
-    log "auto-login is off: the stored password was rejected" \
-      "($(cat "$state_dir/auth-failed")). Run: tellico-bridge set-password; tellico-bridge login"
-    return 1
-  fi
   if ! have_password; then
-    log "jump host not logged in, and no password in the Keychain; run: tellico-bridge login"
+    log "jump host not logged in, and no password in $pw_store; run: tellico-bridge set-password; tellico-bridge login"
     return 1
   fi
   now=$(date +%s)
   last=$(cat "$state_dir/last-attempt" 2>/dev/null || echo 0)
   case "$last" in *[!0-9]* | '') last=0 ;; esac
-  if [ $((now - last)) -lt "$retry_secs" ]; then
-    log "jump host not logged in; next automatic login in $((retry_secs - now + last)) s"
+  rejected=$(rejections)
+  wait_secs=$(reject_wait "$rejected")
+  if [ $((now - last)) -lt "$wait_secs" ]; then
+    if [ "$rejected" -gt 0 ]; then
+      log "jump host not logged in; the stored password was rejected $rejected time(s)," \
+        "next automatic login in $((wait_secs - now + last)) s (or run: tellico-bridge login)"
+    else
+      log "jump host not logged in; next automatic login in $((wait_secs - now + last)) s"
+    fi
+    return 1
+  fi
+  if ! can_read_password; then
+    log "jump host not logged in, and $pw_store will not release the password" \
+      "(locked?); not contacting the jump host. Unlock it or run: tellico-bridge login"
     return 1
   fi
   mkdir -p "$state_dir"
@@ -127,13 +201,17 @@ auto_login() {
       -o PreferredAuthentications=keyboard-interactive,password \
       -o ConnectTimeout=30 </dev/null >"$state_dir/login.out" 2>&1 &&
     jump_alive; then
+    rm -f "$state_dir/auth-failed" "$state_dir/rejections"
     log "jump host: logged in automatically"
     return 0
   fi
   if grep -q 'Permission denied' "$state_dir/login.out" 2>/dev/null; then
+    rejected=$((rejected + 1))
+    echo "$rejected" > "$state_dir/rejections"
     date '+%F %T' > "$state_dir/auth-failed"
-    log "the jump host rejected the stored password; auto-login is now off." \
-      "Run: tellico-bridge set-password; tellico-bridge login"
+    log "the jump host rejected the stored password ($rejected in a row);" \
+      "trying again in $(reject_wait "$rejected") s." \
+      "If the password changed: tellico-bridge set-password; tellico-bridge login"
   else
     log "automatic login failed: $(tail -n 1 "$state_dir/login.out" 2>/dev/null)"
   fi
@@ -148,25 +226,36 @@ run_cluster() {
   # ProxyCommand on the command line beats a ProxyJump in ssh_config, and
   # routes the hop through the logged-in master instead of a new login.
   # shellcheck disable=SC2046
-  exec ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes $keepalive \
-    -o "ProxyCommand=ssh -o BatchMode=yes -S $jump_sock -W %h:%p $jump" \
+  # shellcheck disable=SC2086
+  exec ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes $keepalive $noshare \
+    -o "ProxyCommand=ssh -o BatchMode=yes -o ControlMaster=no -S $jump_sock -W %h:%p $jump" \
     $(forward_args L) "$cluster"
 }
 
 run_gateway() {
   wrap=""
+  inhibit="systemd-inhibit --what=sleep:idle --who=tellico-bridge --why=relaying-the-Tellico-models --mode=block"
   if command -v caffeinate >/dev/null 2>&1; then
     # -s: no system sleep while the bridge runs (on AC power, which a desktop is).
     wrap="caffeinate -s"
+  elif command -v systemd-inhibit >/dev/null 2>&1 &&
+    $inhibit true >/dev/null 2>&1; then
+    # Only if polkit grants the lock: a refused inhibitor would fail the
+    # whole service, and a desktop that never sleeps does not need it.
+    wrap=$inhibit
   fi
   # shellcheck disable=SC2046,SC2086
-  exec $wrap ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes $keepalive \
+  exec $wrap ssh -N -o BatchMode=yes -o ExitOnForwardFailure=yes $keepalive $noshare \
     $(forward_args R) "$gateway"
 }
 
 kick() {
   for label in $label_cluster $label_gateway; do
-    launchctl kickstart -k "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+    if [ "$os_name" = Darwin ]; then
+      launchctl kickstart -k "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+    else
+      systemctl --user restart "$label.service" >/dev/null 2>&1 || true
+    fi
   done
 }
 
@@ -180,11 +269,15 @@ login() {
   fi
   # A person just logged in, so the password question is settled: let the
   # agent try the stored one again next time.
-  rm -f "$state_dir/auth-failed" "$state_dir/last-attempt"
+  rm -f "$state_dir/auth-failed" "$state_dir/rejections" "$state_dir/last-attempt"
   kick
 }
 
 set_password() {
+  if [ "$os_name" != Darwin ]; then
+    set_password_file
+    return
+  fi
   echo "Storing the Tellico password in the login Keychain ($kc_service)."
   # -w last means security prompts for it, so it never sits in argv.
   if ! security add-generic-password -U -a "$kc_account" -s "$kc_service" \
@@ -192,11 +285,35 @@ set_password() {
     die "could not write the Keychain. Over SSH it is usually locked:" \
       "run 'security unlock-keychain' first (the Mac login password), or run this in Terminal on the Mac"
   fi
-  rm -f "$state_dir/auth-failed" "$state_dir/last-attempt"
+  rm -f "$state_dir/auth-failed" "$state_dir/rejections" "$state_dir/last-attempt"
   echo "stored; the cluster agent will use it the next time the jump host drops"
 }
 
+set_password_file() {
+  [ -t 0 ] || die "set-password reads the password from a terminal"
+  printf 'Tellico password (stored in %s): ' "$pw_file"
+  stty -echo
+  IFS= read -r pw || pw=""
+  stty echo
+  echo
+  [ -n "$pw" ] || die "empty password; nothing stored"
+  mkdir -p "$(dirname "$pw_file")"
+  chmod 700 "$(dirname "$pw_file")"
+  if ! (umask 077 && printf '%s\n' "$pw" > "$pw_file.tmp") ||
+    ! mv "$pw_file.tmp" "$pw_file"; then
+    die "could not write $pw_file"
+  fi
+  pw=""
+  rm -f "$state_dir/auth-failed" "$state_dir/rejections" "$state_dir/last-attempt"
+  echo "stored; the cluster service will use it the next time the jump host drops"
+}
+
 forget_password() {
+  if [ "$os_name" != Darwin ]; then
+    rm -f "$pw_file"
+    echo "removed; the jump host now needs tellico-bridge login after every drop"
+    return
+  fi
   security delete-generic-password -s "$kc_service" -a "$kc_account" \
     >/dev/null 2>&1 || die "could not delete it (locked Keychain over SSH? see set-password)"
   echo "removed; the jump host now needs tellico-bridge login after every drop"
@@ -215,6 +332,9 @@ write_plist() {
   <key>EnvironmentVariables</key>
   <dict>
     <key>TELLICO_BRIDGE_NODES</key><string>$nodes</string>
+    <key>TELLICO_BRIDGE_JUMP</key><string>$jump</string>
+    <key>TELLICO_BRIDGE_CLUSTER</key><string>$cluster</string>
+    <key>TELLICO_BRIDGE_GATEWAY</key><string>$gateway</string>
     <key>PATH</key><string>/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
   <key>RunAtLoad</key><true/>
@@ -227,8 +347,52 @@ write_plist() {
 EOF
 }
 
+write_unit() {
+  # $1 = unit name, $2 = run command, $3 = description
+  cat > "$units_dir/$1.service" <<EOF
+[Unit]
+Description=$3
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Environment="TELLICO_BRIDGE_NODES=$nodes"
+Environment="TELLICO_BRIDGE_JUMP=$jump"
+Environment="TELLICO_BRIDGE_CLUSTER=$cluster"
+Environment="TELLICO_BRIDGE_GATEWAY=$gateway"
+Environment="PATH=$PATH"
+ExecStart=/bin/sh $self $2
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target
+EOF
+}
+
+install_units() {
+  command -v systemctl >/dev/null 2>&1 || die "install needs launchd (macOS) or systemd"
+  mkdir -p "$units_dir"
+  write_unit $label_cluster run-cluster "tellico-bridge: Tellico nodes through the jump host"
+  write_unit $label_gateway run-gateway "tellico-bridge: reverse forward to the gateway host"
+  systemctl --user daemon-reload
+  systemctl --user enable $label_cluster.service $label_gateway.service >/dev/null 2>&1 ||
+    die "could not enable the units"
+  systemctl --user restart $label_cluster.service $label_gateway.service ||
+    die "could not start the units"
+  echo "installed $label_cluster and $label_gateway (nodes: $nodes)"
+  if [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != yes ]; then
+    echo "note: lingering is off, so they stop when you log out (loginctl enable-linger)"
+  fi
+  jump_alive || echo "next: tellico-bridge login"
+}
+
 install_agents() {
-  [ "$(uname -s)" = Darwin ] || die "install sets up launchd agents; this is not macOS"
+  if [ "$os_name" != Darwin ]; then
+    install_units
+    return
+  fi
   mkdir -p "$agents_dir" "$logs_dir"
   write_plist $label_cluster run-cluster
   write_plist $label_gateway run-gateway
@@ -242,8 +406,20 @@ install_agents() {
 }
 
 agent_state() {
-  launchctl print "gui/$(id -u)/$1" 2>/dev/null |
-    sed -n 's/^[[:space:]]*state = //p' | head -n 1
+  if [ "$os_name" = Darwin ]; then
+    launchctl print "gui/$(id -u)/$1" 2>/dev/null |
+      sed -n 's/^[[:space:]]*state = //p' | head -n 1
+  else
+    systemctl --user is-active "$1.service" 2>/dev/null
+  fi
+}
+
+agent_log() {
+  if [ "$os_name" = Darwin ]; then
+    cat "$logs_dir/$1.log" 2>/dev/null
+  else
+    journalctl --user -u "$1.service" -n 2000 -o cat --no-pager 2>/dev/null
+  fi
 }
 
 status() {
@@ -253,12 +429,14 @@ status() {
     echo "jump host      NOT logged in -- run: tellico-bridge login"
   fi
   if [ -e "$state_dir/auth-failed" ]; then
-    echo "auto-login     OFF: stored password rejected $(cat "$state_dir/auth-failed")"
+    echo "auto-login     backing off: stored password rejected $(rejections) time(s)," \
+      "last $(cat "$state_dir/auth-failed"); retries every $(reject_wait "$(rejections)") s"
   else
     # Over SSH the Keychain usually reads as locked, so report what the agent
     # last did rather than probing it from here.
-    last_auto=$(grep -E 'logged in automatically|automatic login failed|no password in the Keychain' \
-      "$logs_dir/$label_cluster.log" 2>/dev/null | tail -n 1 | cut -c 1-100)
+    last_auto=$(agent_log $label_cluster |
+      grep -E 'logged in automatically|automatic login failed|no password in' |
+      tail -n 1 | cut -c 1-100)
     echo "auto-login     ${last_auto:-not needed yet}"
   fi
   echo "cluster agent  $(agent_state $label_cluster || true)"
@@ -272,7 +450,11 @@ status() {
 
 stop() {
   for label in $label_cluster $label_gateway; do
-    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+    if [ "$os_name" = Darwin ]; then
+      launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+    else
+      systemctl --user disable --now "$label.service" >/dev/null 2>&1 || true
+    fi
   done
   ssh -S "$jump_sock" -O exit "$jump" >/dev/null 2>&1 || true
   echo "stopped (run install to start the agents again)"
@@ -292,7 +474,9 @@ case "${1:-status}" in
   stop) stop ;;
   uninstall)
     stop
-    rm -f "$agents_dir/$label_cluster.plist" "$agents_dir/$label_gateway.plist"
+    rm -f "$agents_dir/$label_cluster.plist" "$agents_dir/$label_gateway.plist" \
+      "$units_dir/$label_cluster.service" "$units_dir/$label_gateway.service"
+    [ "$os_name" = Darwin ] || systemctl --user daemon-reload 2>/dev/null || true
     ;;
   run-cluster) run_cluster ;;
   run-gateway) run_gateway ;;
