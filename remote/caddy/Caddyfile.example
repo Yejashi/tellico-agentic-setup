@@ -26,7 +26,7 @@
 qwen.example.com {
 	encode zstd gzip
 
-	# 32 MiB covers a full 160k-token prompt with room to spare.
+	# 32 MiB covers a full 168k-token prompt with room to spare.
 	request_body {
 		max_size 32MB
 	}

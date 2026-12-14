@@ -131,7 +131,7 @@ stat("Busy slots", (7, 1, 4, 4),
      thresholds=[{"color": GREEN, "value": None}, {"color": ORANGE, "value": 3}, {"color": RED, "value": 4}])
 stat("Context held", (11, 1, 5, 4),
      "SELECT ts AS time, SUM(used) AS tokens FROM samples WHERE %s GROUP BY ts ORDER BY ts" % RECENT,
-     unit="short", description="Tokens held in the slots' KV caches, both nodes (each slot holds up to 163,840).")
+     unit="short", description="Tokens held in the slots' KV caches, both nodes (each slot holds up to 172,032).")
 stat("Gateway in flight", (16, 1, 4, 4),
      "SELECT ts AS time, inflight AS \"in flight\" FROM gateway WHERE %s ORDER BY ts" % RECENT,
      description="Requests the gateway is running now (its cap is 3 of the 4 slots).")
@@ -205,7 +205,7 @@ panel("timeseries", "Busy slots", (0, 28, 8, 8),
 panel("timeseries", "Context held in KV cache (tokens)", (8, 28, 8, 8),
       [query("SELECT %s AS time, %s FROM samples WHERE %s GROUP BY 1 ORDER BY 1"
              % (BUCKET, node_avg("used"), RANGE))],
-      "Tokens in each node's slots. A slot holds up to 163,840.", unit="short", custom=custom, options=options)
+      "Tokens in each node's slots. A slot holds up to 172,032.", unit="short", custom=custom, options=options)
 panel("timeseries", "Prompt cache hit rate", (16, 28, 8, 8),
       [query("SELECT %s AS time, %s FROM samples WHERE %s GROUP BY 1 ORDER BY 1"
              % (BUCKET, node_ratio("d_cached", "(d_cached + d_prompt)"), RANGE))],

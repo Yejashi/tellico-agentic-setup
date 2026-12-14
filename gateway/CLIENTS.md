@@ -78,7 +78,7 @@ nodes of the Tellico cluster. It is a reasoning model served by llama.cpp with
 speculative decoding. The earlier ids `qwen3.6-35b-a3b` and `qwen3.8-27b`
 still work and reach this model.
 
-- **Context**: 163,840 tokens per request. `/v1/models` reports it.
+- **Context**: 172,032 tokens per request. `/v1/models` reports it.
 - **Thinking**: on by default. The reasoning text arrives in a
   `reasoning_content` field alongside `content`. To turn it off, send
   `"chat_template_kwargs": {"enable_thinking": false}` — worth doing for

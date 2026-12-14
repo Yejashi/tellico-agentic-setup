@@ -145,9 +145,11 @@ Each server divides one pool across slots, so the per-request limit is
 `config/opencode.json` must equal that number for both providers. If it is too
 high, OpenCode builds a context the server rejects instead of compacting in
 time; if too low, context is wasted. The model display names encode it too
-(`160k`), so they drift with it. Today that is 327680 / 2 = 163840
-(raised from 262144 / 2 = 131072 on 2026-12-14, after a memory test on the
-cluster; see `tellico-v100` `results/ctx160`).
+(`168k`), so they drift with it. Today that is 344064 / 2 = 172032
+(raised from 262144 / 2 = 131072 on 2026-12-14). It is the largest size whose
+worst case -- both slots full plus images -- stays under 16,000 of 16,384 MiB
+per GPU: 15,960 measured (`tellico-v100` `results/ctx168`), and each further
+1k per slot costs ~18 MiB. Do not raise it without repeating that test.
 
 `limit.input` must be set to the same number, and carries `compaction.reserved`
 with it. OpenCode decides when to compact in `vn()`:
@@ -606,7 +608,7 @@ all of them.
   compaction fires above `contextWindow - reserveTokens`, and the summary's own
   output is capped at `min(0.8 * reserveTokens, maxTokens)`. 40960 gives the
   summary the model's whole 32,768-token allowance and starts compacting at
-  122,880, which is the same headroom `compaction.reserved` buys under OpenCode.
+  131,072, which is the same headroom `compaction.reserved` buys under OpenCode.
   Lowering it tightens both at once, and a truncated summary is the failure
   this repository already paid for once.
 - `cacheWarming` is `"off"`. Four slots serve every user of this cluster, so a
@@ -802,9 +804,9 @@ all of them.
   unchanged by setting it) and is left alone.
 - Compaction threshold: `compression.threshold` is 0.50 but models under 512k
   are floored at 0.75 raise-only (`_SMALL_CTX_THRESHOLD_PERCENT`), so it fires
-  near 123k of the 163,840 window, not 82k. A `hermes-tellico` session starts at
+  near 129k of the 172,032 window, not 86k. A `hermes-tellico` session starts at
   ~22.1k in this repo (~3.7k system prompt, ~10.1k of tool schemas for 17
-  toolsets, ~8.3k of `AGENTS.md` plus `README.md`), leaving ~101k. The 43 KB
+  toolsets, ~8.3k of `AGENTS.md` plus `README.md`), leaving ~107k. The 43 KB
   skills snapshot costs nothing upfront -- skills are disclosed through the
   `skills` tool, and `--skills ''` measures identically. Narrow the toolsets
   with `-t` for a long session rather than trimming the overlay; that choice

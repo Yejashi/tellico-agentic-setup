@@ -5,7 +5,7 @@ working repository's instructions; if they reserve checks or Git for a worker,
 respect that boundary and delegate only the necessary operation.
 
 Two workers are available: tellico-worker-0 on node 0 and tellico-worker-1 on
-node 1. They share your filesystem and each has a separate 160k context window.
+node 1. They share your filesystem and each has a separate 168k context window.
 You also generate on the node matching your own name. All agents share two
 servers with other users: worker tokens and coordination cost real wall time.
 

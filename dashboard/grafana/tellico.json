@@ -249,7 +249,7 @@
    "id": 5,
    "type": "stat",
    "title": "Context held",
-   "description": "Tokens held in the slots' KV caches, both nodes (each slot holds up to 163,840).",
+   "description": "Tokens held in the slots' KV caches, both nodes (each slot holds up to 172,032).",
    "gridPos": {
     "x": 11,
     "y": 1,
@@ -1372,7 +1372,7 @@
    "id": 25,
    "type": "timeseries",
    "title": "Context held in KV cache (tokens)",
-   "description": "Tokens in each node's slots. A slot holds up to 163,840.",
+   "description": "Tokens in each node's slots. A slot holds up to 172,032.",
    "gridPos": {
     "x": 8,
     "y": 28,

@@ -171,7 +171,7 @@ llama.cpp itself is deferring work, which is the real saturation signal, while
 a high `P95 WAIT` for one user usually just means their key's concurrency cap
 is too low rather than that the cluster is full.
 
-`ctx` is the share of a slot's 163,840-token window the live sequence occupies,
+`ctx` is the share of a slot's 172,032-token window the live sequence occupies,
 prompt plus everything generated so far. `spec` is speculative-decoding
 acceptance and `cache` the prompt-cache hit rate: both are efficiency, not
 load, so they stay dim.

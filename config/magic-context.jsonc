@@ -7,7 +7,7 @@
 // installed copy shows up as drift in ./doctor.sh.
 //
 // Every value below is a departure from the plugin's defaults, chosen for a
-// 163,840-token slot on a four-slot cluster shared with other users. See
+// 172,032-token slot on a four-slot cluster shared with other users. See
 // "Magic Context" in README.md for the measurements behind them.
 {
   "$schema": "https://raw.githubusercontent.com/cortexkit/magic-context/master/assets/magic-context.schema.json",

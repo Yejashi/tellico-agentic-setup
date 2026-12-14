@@ -339,8 +339,8 @@ test("lead can implement and verify directly without enabling arbitrary subagent
   }
   for (const provider of Object.values(config.provider)) {
     const model = provider.models["qwen3.8-27b-gsq-iq3s"];
-    assert.equal(model.limit.context, 163840);
-    assert.equal(model.limit.input, 163840);
+    assert.equal(model.limit.context, 172032);
+    assert.equal(model.limit.input, 172032);
     assert.equal(model.variants.medium.chat_template_kwargs.reasoning_effort, "medium");
   }
   assert.equal(config.compaction.reserved, 40000);

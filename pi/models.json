@@ -9,13 +9,13 @@
       "models": [
         {
           "id": "qwen3.8-27b-gsq-iq3s",
-          "name": "Qwen3.8 27B GSQ IQ3_S 160k - Tellico 0",
+          "name": "Qwen3.8 27B GSQ IQ3_S 168k - Tellico 0",
           "reasoning": true,
           "input": [
             "text",
             "image"
           ],
-          "contextWindow": 163840,
+          "contextWindow": 172032,
           "maxTokens": 32768,
           "cost": {
             "input": 0,
@@ -61,13 +61,13 @@
       "models": [
         {
           "id": "qwen3.8-27b-gsq-iq3s",
-          "name": "Qwen3.8 27B GSQ IQ3_S 160k - Tellico 1",
+          "name": "Qwen3.8 27B GSQ IQ3_S 168k - Tellico 1",
           "reasoning": true,
           "input": [
             "text",
             "image"
           ],
-          "contextWindow": 163840,
+          "contextWindow": 172032,
           "maxTokens": 32768,
           "cost": {
             "input": 0,

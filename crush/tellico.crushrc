@@ -89,14 +89,14 @@ if [[ -r $tellico_key_file ]]; then
 
   unset tellico_key
 
-  # 163840 is QWEN38_CTX / QWEN38_SLOTS and must track the cluster; see "The
+  # 172032 is QWEN38_CTX / QWEN38_SLOTS and must track the cluster; see "The
   # context coupling" in AGENTS.md. The model is free, and the zero prices
   # keep Crush's cost display honest rather than inventing a number.
   for tellico_provider in tellico-0 tellico-1 \
     tellico-0-quiet tellico-1-quiet; do
     model add "$tellico_provider/qwen3.8-27b-gsq-iq3s" \
-      --name "Qwen3.8 27B GSQ IQ3_S 160k" \
-      --context-window 163840 \
+      --name "Qwen3.8 27B GSQ IQ3_S 168k" \
+      --context-window 172032 \
       --default-max-tokens 32768 \
       --price-input 0 \
       --price-output 0 \
@@ -129,7 +129,7 @@ if [[ -r $tellico_key_file ]]; then
     --name tellico-secret-guard \
     --command "$tellico_config_dir/crush/hooks/secret-guard.sh"
 
-  # Raw HTML from fetch is the fastest way to overflow a 163840-token slot:
+  # Raw HTML from fetch is the fastest way to overflow a 172032-token slot:
   # Crush only checks for auto-summarize between steps, so one batch of large
   # pages goes straight past it. The hook rewrites format "html" to
   # "markdown", and blocks a repeat; it is a no-op outside crush-tellico.

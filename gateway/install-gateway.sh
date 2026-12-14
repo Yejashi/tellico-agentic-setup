@@ -99,8 +99,8 @@ limits = {
     for provider in config["provider"].values()
     for model in provider["models"].values()
 }
-print(limits.pop() if len(limits) == 1 else 163840)
-' "$repo_dir/config/opencode.json" 2>/dev/null) || context=163840
+print(limits.pop() if len(limits) == 1 else 172032)
+' "$repo_dir/config/opencode.json" 2>/dev/null) || context=172032
 
 bind=${want_bind:-${TELLICO_GATEWAY_BIND:-127.0.0.1}}
 port=${want_port:-${TELLICO_GATEWAY_PORT:-4000}}
