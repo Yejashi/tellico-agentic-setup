@@ -30,8 +30,8 @@ paths share the same tunnel, cluster key and per-slot context.
 
 | OpenCode provider | Cluster node | GPUs | Slots | Context per slot | Local endpoint |
 |---|---|---:|---:|---:|---|
-| `tellico-0/qwen3.8-27b-gsq-iq3s` | `tellico-compute0` | 2 x V100 16 GB | 2 | 131,072 | `127.0.0.1:18080` |
-| `tellico-1/qwen3.8-27b-gsq-iq3s` | `tellico-compute1` | 2 x V100 16 GB | 2 | 131,072 | `127.0.0.1:18081` |
+| `tellico-0/qwen3.8-27b-gsq-iq3s` | `tellico-compute0` | 2 x V100 16 GB | 2 | 163,840 | `127.0.0.1:18080` |
+| `tellico-1/qwen3.8-27b-gsq-iq3s` | `tellico-compute1` | 2 x V100 16 GB | 2 | 163,840 | `127.0.0.1:18081` |
 
 Each server divides one 262,144-token pool across two slots, so four
 concurrent requests fit cluster-wide; beyond that, requests queue. A single
@@ -428,7 +428,7 @@ picker wins, and OpenCode remembers that pick for the model. `--steps`
 applies to it; `--think` is the workers' setting. The workers think at
 `xhigh` (`TELLICO_WORKER_THINK`).
 
-Its window is held to the workers' 128k, which is required rather than merely
+Its window is held to the workers' 160k, which is required rather than merely
 cheaper: compaction, titles and the Magic Context historian all run on the
 local model. The cap covers the model you name plus Terra and Sol
 (`TELLICO_FRONTIER_CAP` changes the list), for providers this device has a key
@@ -647,7 +647,7 @@ or do it itself. It never touches ordinary output, quoted code included, and
 
 ### Compaction
 
-A session that fills its 128k window is compacted: OpenCode summarises the old
+A session that fills its 160k window is compacted: OpenCode summarises the old
 turns and continues from the summary. That is routine, but on this setup it had
 two ways to fail, and a failed compaction is terminal -- OpenCode stops the
 turn, and every turn after it retries the same compaction and stops again, so
@@ -674,7 +674,7 @@ Both are closed now:
   `compaction.reserved` is meant to make compaction fire early enough to leave
   room, but OpenCode only honours it when the model also declares
   `limit.input`, which is why each model here now declares it. Compaction
-  fires at 131,072 - 40,000 = 91,072 tokens, leaving the whole 32,000-token
+  fires at 163,840 - 40,000 = 123,840 tokens, leaving the whole 32,000-token
   output allowance plus slack for one more turn.
 
 If it ever does fail, the session cannot be rescued: start a new one. Nothing
@@ -772,7 +772,7 @@ What it gets from this setup:
 
 | Piece | Why |
 |---|---|
-| `pi/models.json` | Both nodes as `openai-completions` providers, 131,072 context and 32,768 output, and the `chat_template_kwargs` channel that actually reaches the Qwen template. The API key is named as a command, so the file holds no secret. |
+| `pi/models.json` | Both nodes as `openai-completions` providers, 163,840 context and 32,768 output, and the `chat_template_kwargs` channel that actually reaches the Qwen template. The API key is named as a command, so the file holds no secret. |
 | `pi/settings.json` | Medium thinking, `grep`/`find`/`ls` added to pi's four default tools, and compaction reserve raised so a summary gets the model's whole output allowance. Prompt-cache warming is off: four slots serve every user, so a warming request is a slot taken from someone's real work. |
 | `pi/APPEND_SYSTEM.md` | Appended to pi's own system prompt: the context economy, `.agent/PLANS.md` as the thing that survives compaction, and the verification and credential rules. |
 | `pi/extensions/secret-guard/` | Blocks reads of the API key, `client.env` and SSH private keys. Pi has no permission system -- it "does not ask for approval before every tool call" -- so this is the only thing between the model and the credential. |
@@ -969,13 +969,13 @@ repository's `AGENTS.md` alone is 50 KB. The 43 KB skills snapshot costs
 nothing upfront: `--skills ''` measures identically, because skills are
 disclosed through the `skills` tool rather than preloaded.
 
-Against the 131,072-token window that leaves about 76,000 tokens of
+Against the 163,840-token window that leaves about 100,000 tokens of
 conversation before the first compaction, because the compaction point is not
 the `0.50` that `compression.threshold` defaults to. Models under 512k are
 floored at **0.75, raise-only** (`_SMALL_CTX_THRESHOLD_PERCENT` in
 `agent/context_compressor.py`), since at half a 128k window the incompressible
 floor eats the headroom and compaction re-fires every turn or two. So it fires
-near 98k, not 64k. Pass `-t` with a narrower list for a session you expect to
+near 123k, not 82k. Pass `-t` with a narrower list for a session you expect to
 run long; ten coding toolsets save about 3.3k, and `vision`, `image_gen` and
 `tts` cannot do anything on this text-only model in any case.
 

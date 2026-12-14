@@ -54,7 +54,7 @@ briefs the two Qwen workers, checks their work and integrates it, but edits
 nothing itself, so the metered model spends its tokens on judgment and the
 local workers do the reading and editing. It is always defined, so "tab"
 reaches it in any session. Sign in once with "opencode auth login", OpenAI,
-ChatGPT: a ChatGPT plan works here. Its context is held to the workers' 128k
+ChatGPT: a ChatGPT plan works here. Its context is held to the workers' 160k
 so that compaction, which runs on Qwen, fits.
 
 With no number, the lead node is derived from this device, so that several
@@ -766,7 +766,7 @@ if [ -n "$connection" ] || [ -n "$lead_think_body" ] || [ -n "$worker_think_body
     fi
   done
 fi
-# A frontier model's window is held to the workers' 131072, with the same
+# A frontier model's window is held to the workers' 163840, with the same
 # output limit, for two reasons. Its compaction and summary run on the quiet
 # Qwen model, so a session larger than Qwen's window could never be compacted;
 # limit.input with compaction.reserved fires compaction where that request
@@ -803,7 +803,7 @@ for tellico_provider in $(printf '%s\n' "$frontier_cap_entries" | sed -n 's#/.*#
   tellico_models=
   for tellico_entry in $frontier_cap_entries; do
     [ "${tellico_entry%%/*}" = "$tellico_provider" ] || continue
-    tellico_fields="\"limit\":{\"context\":131072,\"input\":131072,\"output\":32768}"
+    tellico_fields="\"limit\":{\"context\":163840,\"input\":163840,\"output\":32768}"
     # OpenAI's models also get the lead's reasoning effort as a model-level
     # default. The frontier-tellico agent's variant already sets it, but
     # t3code runs its own per-launch "build" agent, whose variant 2.2.5

@@ -109,7 +109,7 @@ RUNTIME_DIR = os.path.expanduser(
     )
 )
 STATE_PATH = os.path.join(RUNTIME_DIR, "state.json")
-CONTEXT = _env_int("TELLICO_GATEWAY_CONTEXT", 131072)
+CONTEXT = _env_int("TELLICO_GATEWAY_CONTEXT", 163840)
 
 # A vision model beside the cluster ones: "name=host:port", or empty for none.
 # The cluster servers take images themselves since 2026-11-03 (vision

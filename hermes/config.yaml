@@ -39,14 +39,14 @@ providers:
     transport: chat_completions
     key_cmd: cat __TELLICO_CONFIG_DIR__/api-key
     default_model: qwen3.8-27b-gsq-iq3s
-    context_length: 131072
+    context_length: 163840
     # The endpoint serves exactly one model under several ids. Listing it
     # keeps /model honest and stops Hermes offering the aliases as if they
     # were separate models.
     discover_models: false
     models:
       qwen3.8-27b-gsq-iq3s:
-        context_length: 131072
+        context_length: 163840
         reasoning: true
         vision: true
   tellico-1:
@@ -55,11 +55,11 @@ providers:
     transport: chat_completions
     key_cmd: cat __TELLICO_CONFIG_DIR__/api-key
     default_model: qwen3.8-27b-gsq-iq3s
-    context_length: 131072
+    context_length: 163840
     discover_models: false
     models:
       qwen3.8-27b-gsq-iq3s:
-        context_length: 131072
+        context_length: 163840
         reasoning: true
         vision: true
   tellico-0-worker:
@@ -68,13 +68,13 @@ providers:
     transport: chat_completions
     key_cmd: cat __TELLICO_CONFIG_DIR__/api-key
     default_model: qwen3.8-27b-gsq-iq3s
-    context_length: 131072
+    context_length: 163840
     discover_models: false
     extra_headers:
       X-Tellico-Role: worker
     models:
       qwen3.8-27b-gsq-iq3s:
-        context_length: 131072
+        context_length: 163840
         reasoning: true
         vision: true
   tellico-1-worker:
@@ -83,13 +83,13 @@ providers:
     transport: chat_completions
     key_cmd: cat __TELLICO_CONFIG_DIR__/api-key
     default_model: qwen3.8-27b-gsq-iq3s
-    context_length: 131072
+    context_length: 163840
     discover_models: false
     extra_headers:
       X-Tellico-Role: worker
     models:
       qwen3.8-27b-gsq-iq3s:
-        context_length: 131072
+        context_length: 163840
         reasoning: true
         vision: true
 
@@ -103,7 +103,7 @@ model:
   provider: tellico-__TELLICO_LEAD__
   default: qwen3.8-27b-gsq-iq3s
   base_url: __TELLICO_BASE_URL_LEAD__
-  context_length: 131072
+  context_length: 163840
   max_tokens: 32768
 
 agent:

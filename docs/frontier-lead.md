@@ -73,7 +73,7 @@ Code itself, while OpenAI allows a ChatGPT plan in OpenCode.
   command itself. If a report is missing, it resumes the worker's session
   rather than redoing the work.
 - **Overhead stays local.** Titles, compaction and the Magic Context
-  historian run on Qwen. That is also why the frontier window is held to 128k.
+  historian run on Qwen. That is also why the frontier window is held to 160k.
 
 ## Measured here
 

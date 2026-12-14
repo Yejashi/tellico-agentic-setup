@@ -19,7 +19,7 @@ the cluster that day; the raw results are in
 | Runtime | our `llama.cpp-v100` fork, `--split-mode tensor` over both V100s of a node; frozen build `tellico-v100/builds/tellico-dev-r6` |
 | Servers | one `llama-server` per GPU node, spanning both V100s, `tellico-compute0` and `tellico-compute1` |
 | Slots | 2 per node, 4 cluster-wide |
-| Context | 131,072 tokens per request |
+| Context | 163,840 tokens per request |
 | Speed, one request on code | 105-216 tok/s, median 152 (2026-10-15, 17-request agent replay, `compute0`) |
 | Speed, two requests on one node | 130-170 tok/s each on short prompts |
 | Speed, a session 96-120k deep | 95-142 tok/s |
@@ -72,7 +72,7 @@ build-v100-mmq/bin/llama-server
   --model   /home/bbogale/models/Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf
   --alias   qwen3.8-27b-gsq-iq3s
   --host 0.0.0.0 --port 8000 --api-key-file /data/gclab/qwen38/secrets/api-key
-  --ctx-size 262144 --parallel 2                 # 2 slots x 131072
+  --ctx-size 327680 --parallel 2                 # 2 slots x 163840
   --n-gpu-layers 999 --split-mode layer --tensor-split 1,1
   --cache-type-k q8_0 --cache-type-v q8_0 --flash-attn on
   --batch-size 1024 --ubatch-size 256
@@ -95,7 +95,7 @@ validation including two warm 110k sessions, of 16 GiB each.
   default build at ubatch 128 (298 tok/s on a 4k prompt). `build-v100-mmq`
   at ubatch 256 reads the same prompt at 656 tok/s with identical decode
   speed. Forcing cuBLAS instead ran out of VRAM at the first request.
-- **Per-slot KV cache.** Each request is hard-capped at 131,072 tokens by the
+- **Per-slot KV cache.** Each request is hard-capped at 163,840 tokens by the
   server itself.
 
 ## Measured performance
@@ -171,7 +171,7 @@ The site config, as set:
 QWEN38_LLAMA_ROOT=/home/bbogale/src/llama.cpp-speedtest/build-v100-mmq
 QWEN38_MODEL=/home/bbogale/models/Qwen3.8-27B-GSQ-RCO-IQ3_S.gguf
 QWEN38_MODEL_ALIAS=qwen3.8-27b-gsq-iq3s
-QWEN38_CTX=262144
+QWEN38_CTX=327680
 QWEN38_SLOTS=2
 QWEN38_BATCH=1024
 QWEN38_UBATCH=256
@@ -187,7 +187,7 @@ QWEN38_CTX_CHECKPOINTS=2
 ```
 
 **The context coupling.** `limit.context` in `config/opencode.json` must
-equal `QWEN38_CTX / QWEN38_SLOTS` (262144 / 2 = 131072), for all four
+equal `QWEN38_CTX / QWEN38_SLOTS` (327680 / 2 = 163840), for all four
 providers, and `limit.input` must be set to the same number so that
 `compaction.reserved` is honoured at all. See "The context coupling" in
 `AGENTS.md` for why it is otherwise read and discarded.

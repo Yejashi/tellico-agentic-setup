@@ -5,7 +5,7 @@
 # of them in one parallel batch took a session from 62k to 149k tokens in a
 # single step. Crush decides whether to auto-summarize between steps from the
 # previous step's usage, so nothing caught it: the request went out, the
-# server rejected it against the 131072-token slot, and the summary request
+# server rejected it against the 163840-token slot, and the summary request
 # then failed the same way because it carries the whole history. That session
 # was unrecoverable. Markdown of the same page keeps the text and the links at
 # a fraction of the size.
@@ -42,7 +42,7 @@ marker="$state_dir/$session"
 
 if [ -n "${CRUSH_SESSION_ID:-}" ] && [ -e "$marker" ]; then
   printf '%s %s\n' \
-    '[fetch-guard] blocked: fetch with format "html" was already rewritten to markdown once in this session; raw HTML can fill the 131072-token context in one batch and break the session.' \
+    '[fetch-guard] blocked: fetch with format "html" was already rewritten to markdown once in this session; raw HTML can fill the 163840-token context in one batch and break the session.' \
     'Use format "markdown" or "text", or agentic_fetch to read a page through a subagent and get back only what you need.' >&2
   exit 2
 fi
@@ -51,5 +51,5 @@ if [ -n "${CRUSH_SESSION_ID:-}" ]; then
   (umask 077 && mkdir -p "$state_dir" && : >"$marker") 2>/dev/null || true
 fi
 
-printf '%s\n' '{"updated_input":{"format":"markdown"},"context":"[fetch-guard] format \"html\" was rewritten to \"markdown\": raw HTML costs several times the tokens and can overflow this session'"'"'s 131072-token context. Use markdown or text, or agentic_fetch for large pages; another html request in this session will be blocked."}'
+printf '%s\n' '{"updated_input":{"format":"markdown"},"context":"[fetch-guard] format \"html\" was rewritten to \"markdown\": raw HTML costs several times the tokens and can overflow this session'"'"'s 163840-token context. Use markdown or text, or agentic_fetch for large pages; another html request in this session will be blocked."}'
 exit 0
