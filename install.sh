@@ -468,24 +468,26 @@ install -m 644 "$script_dir/lib/checks.sh" "$config_dir/lib/checks.sh"
 install -m 600 "$script_dir/prompts/orchestrate.md" "$config_dir/prompts/orchestrate.md"
 install -m 600 "$script_dir/prompts/worker.md" "$config_dir/prompts/worker.md"
 install -m 600 "$script_dir/prompts/build.md" "$config_dir/prompts/build.md"
-install -m 600 "$script_dir/prompts/frontier.md" "$config_dir/prompts/frontier.md"
-# claude-tellico and codex-tellico (Claude Code or Codex leading the workers
-# through an MCP bridge) were removed on 2026-11-14: the frontier lead is
-# frontier-tellico in OpenCode, on OpenAI's models with a ChatGPT sign-in.
-# Clean up an install made while they existed.
+# The frontier lead -- a hosted model leading the Qwen workers -- is gone:
+# first claude-tellico and codex-tellico (an MCP bridge, removed 2026-11-14),
+# then frontier-tellico in OpenCode with its guard, its prompt and
+# tellico-savings (removed 2026-12-15). Clean up an install made while any of
+# them existed, including the savings ledger and its models.dev price cache.
 rm -f "$bin_dir/claude-tellico" "$bin_dir/codex-tellico" \
-  "$config_dir/mcp/tellico_workers_mcp.py" "$config_dir/prompts/frontier-mcp.md"
-rmdir "$config_dir/mcp" 2>/dev/null || true
-# What the frontier lead cost and what the workers saved; the bridge refreshes
-# its ledger whenever a Claude or Codex lead starts.
-mkdir -p "$config_dir/savings"
-install -m 644 "$script_dir/savings/tellico_savings.py" "$config_dir/savings/tellico_savings.py"
-install -m 755 "$script_dir/bin/tellico-savings" "$bin_dir/tellico-savings"
+  "$config_dir/mcp/tellico_workers_mcp.py" "$config_dir/prompts/frontier-mcp.md" \
+  "$config_dir/prompts/frontier.md" "$bin_dir/tellico-savings" \
+  "$config_dir/savings/tellico_savings.py" \
+  "$plugin_dir/frontier-guard/index.js" "$plugin_dir/frontier-guard/package.json" \
+  "${XDG_STATE_HOME:-$HOME/.local/state}/tellico-qwen/savings-ledger.json" \
+  "${XDG_STATE_HOME:-$HOME/.local/state}/tellico-qwen/savings-pushed.json" \
+  "${XDG_STATE_HOME:-$HOME/.local/state}/tellico-qwen/savings.html" \
+  "${XDG_CACHE_HOME:-$HOME/.cache}/tellico-qwen/models-dev.json"
+rmdir "$config_dir/mcp" "$config_dir/savings" "$plugin_dir/frontier-guard" 2>/dev/null || true
 # OpenCode loads these itself, with its own bundled runtime: no npm install
 # and no build step. They enforce what the prompts can only ask for. Each is a
 # directory with a package.json because OpenCode 2 refuses a bare plugin file;
 # OpenCode 1 accepts either.
-for plugin in secret-guard dispatch-balance compaction-guard disk-guard frontier-guard; do
+for plugin in secret-guard dispatch-balance compaction-guard disk-guard; do
   # A plugin new since the last install has no directory yet.
   mkdir -p "$plugin_dir/$plugin"
   install -m 644 "$script_dir/plugins/$plugin/index.js" "$plugin_dir/$plugin/index.js"
@@ -596,17 +598,15 @@ if [ -d "$t3_home/userdata" ]; then
   else
     t3code_action=remove
   fi
-  # Two instances: "Tellico", whose build agent is build-tellico, and
-  # "Tellico Frontier", whose build agent is frontier-tellico, with the
-  # model picked in t3code (Sol, Sonnet, ...) leading the Qwen workers.
   t3code_status=0
   tellico_t3code_instance "$t3code_action" "$t3code_settings" \
     "$bin_dir/opencode-tellico" || t3code_status=$?
-  if [ "$t3code_status" = 0 ]; then
-    tellico_t3code_instance "$t3code_action" "$t3code_settings" \
-      "$bin_dir/opencode-tellico" tellico-frontier 'Tellico Frontier' frontier ||
-      t3code_status=$?
-  fi
+  # Older installs also added "Tellico Frontier" (TELLICO_T3CODE=frontier),
+  # retired on 2026-12-15. Removed whichever way t3code is set, and only while
+  # it still runs this setup's launcher; a failure here is not t3code's
+  # result, which is about the "Tellico" instance.
+  tellico_t3code_instance remove "$t3code_settings" \
+    "$bin_dir/opencode-tellico" tellico-frontier || true
   case $t3code_status in
     0) t3code_result=$t3code_action ;;
     2)
@@ -614,7 +614,7 @@ if [ -d "$t3_home/userdata" ]; then
       ;;
     *)
       echo "Skipped t3code: $t3code_settings is not valid JSON, or already" >&2
-      echo 'has a "tellico" or "tellico-frontier" provider instance that is not OpenCode.' >&2
+      echo 'has a "tellico" provider instance that is not OpenCode.' >&2
       ;;
   esac
 fi
@@ -722,8 +722,6 @@ case $t3code_result in
     echo 't3code: added a "Tellico" provider. Pick a tellico-0 or tellico-1 model'
     echo 'under it; its Build mode is build-tellico. A Tellico thread already open'
     echo 'keeps its old server until t3code is restarted.'
-    echo 't3code: added "Tellico Frontier". Pick a frontier model under it (e.g.'
-    echo 'openai/gpt-6.1-sol after "opencode auth login"); it leads the Qwen workers.'
     ;;
   remove)
     echo

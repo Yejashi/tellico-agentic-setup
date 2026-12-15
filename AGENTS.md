@@ -219,9 +219,9 @@ all of them.
   Codex session is one node and cannot use the two workers this setup exists
   for -- strictly less parallel than OpenCode here. The gateway keeps
   `/v1/responses` and `fold_system_items` because they are generic
-  Responses-API support, not Codex-specific. (Codex as a frontier lead over
-  the workers through an MCP bridge, `codex-tellico`, did work, and was
-  removed on 2026-11-14 in favour of `frontier-tellico`; see below.)
+  Responses-API support, not Codex-specific. (Codex as a hosted lead over the
+  workers did work; the whole frontier-lead approach was later removed, see
+  below.)
 - The default engineer does ordinary reads, edits, checks and authorized Git
   itself; delegate substantial independent units only when it helps finish
   correctly. Keep exact write scopes and one shared build/Git owner. Idle
@@ -458,90 +458,22 @@ all of them.
   required pass on the final tree; repeat after affected edits/failures, or
   when the repository requires it. Verify acceptance boundaries, not just
   that a command or worker returned successfully.
-- **Frontier lead.** A hosted model plans, briefs, verifies and integrates;
-  the Qwen workers do the volume. Background and measurements:
-  `docs/frontier-lead.md`. It is `frontier-tellico` in OpenCode, on OpenAI's
-  GPT-6.1 Terra (Sol the alternative) through a ChatGPT sign-in, which OpenAI
-  allows in OpenCode (2.2.5 has it built in). The user chose this on
-  2026-11-14 over Claude models, whose subscription Anthropic allows only in
-  Claude Code itself, and over the `claude-tellico`/`codex-tellico` bridge
-  launchers, which were removed: as OpenCode subagents the workers are
-  visible (sidebar, t3code child threads, relay) and everything here --
-  Magic Context, the guards, `serve`, t3code -- applies. Do not reintroduce
-  a separate lead harness without that reason going away.
-  - `frontier-tellico` in `config/opencode.json`. Always defined, so `tab`
-    reaches it; `--frontier` opens on it and `--frontier-model` /
-    `TELLICO_FRONTIER_MODEL` repoint it per launch (`frontier_default` in
-    the launcher must equal the config's model; a test checks). `edit` is
-    denied: a frontier lead allowed to delegate measurably did not. A
-    config-defined agent whose provider has no credential does not disturb
-    other sessions (verified on 2.2.5).
-  - **Reasoning effort** (`TELLICO_FRONTIER_EFFORT`, default `high`) is a
-    model-level `options.reasoningEffort` on the OpenAI models in the
-    launcher's per-launch provider block -- `settings.reasoningEffort` there
-    is ignored. The agent has no `variant` on purpose: an installed one
-    would outrank the setting in ordinary sessions, while t3code's
-    per-launch `build` override cannot carry one (2.2.5 drops per-launch
-    variants) and sends the picker's model with none, so without the
-    model-level default its requests carried no effort at all. A level
-    picked with `ctrl+t` or in t3code wins, and OpenCode remembers it per
-    model. All measured 2026-11-14 against a recording `/v1/responses`.
-  - The launcher caps frontier models' `limit` at the Qwen
-    context/input/output, because compaction, titles and the Magic Context
-    historian stay on the local models and could not compact a larger
-    window. **Never write a provider block for a provider without a
-    credential**: any `provider.<id>` entry, even just a model `limit`, makes
-    OpenCode list that provider's whole catalogue in every model picker
-    (measured on 2.2.5). So the caps (`TELLICO_FRONTIER_CAP`, default Terra
-    and Sol) are written only for providers `tellico_has_credential` finds
-    (`PROVIDER_API_KEY`, or an `opencode auth login` entry such as a ChatGPT
-    sign-in's "openai"), plus the model given explicitly.
-  - **Permission precedence, measured on 2.2.5 (2026-11-14):** a session's
-    own rules beat an agent's. t3code writes `*: allow` for full access and
-    `edit: allow` for auto-accept, and with either the frontier lead's
-    `write` went through despite its agent-level `edit: deny` (a scripted
-    stand-in model made the call against a real server). Without session
-    rules the deny holds. So `plugins/frontier-guard` blocks write-type
-    tools at execution time for a session whose agent is `frontier-tellico`,
-    or `build` under `TELLICO_T3CODE=frontier`; it looks the agent up with
-    `session.get` and lets the call through on any failure. OpenCode 2
-    lists denied tools to the model anyway; the refusal comes at call time.
-  - t3code gets a second OpenCode instance, `tellico-frontier`
-    (`TELLICO_T3CODE=frontier`), whose `build` is the frontier lead. t3code
-    sends the picker's model with every prompt; the launcher makes the
-    server's default model the frontier model only when the device has a
-    credential for it.
-  - `install.sh` removes what the old bridge installed (`claude-tellico`,
-    `codex-tellico`, `mcp/`, `prompts/frontier-mcp.md`) and the rejected
-    Codex harness's `tellico.config.toml`.
-- `savings/tellico_savings.py` (`tellico-savings`, standard library only)
-  reports frontier-lead spend against a frontier-only estimate from what the
-  tools already store: Claude Code transcripts, Codex rollouts and OpenCode's
-  `opencode.db` (`session_v2` totals; `session_message` per message for a
-  lead's per-day split). A lead is detected structurally, never by text
-  search -- a transcript about this repository names every marker: Claude
-  Code by an `mcp_instructions_delta` attachment adding `tellico-workers` or
-  a call to its tool; Codex by a developer message starting `# Tellico
-  frontier mode` (the first line of the removed bridge's lead prompt) or a
-  `McpToolCall` to that server -- kept so history from before 2026-11-14
-  still counts; OpenCode by agent `frontier-tellico`, or `build` on a hosted
-  model. Bridge workers are linked to their lead by the `ses_` ids in the
-  lead's transcript, OpenCode workers by `parent_id`. Results are merged
-  into a ledger in `$XDG_STATE_HOME/tellico-qwen/`, rescanning 35 days each
-  run, so history outlives its sources; `opencode-tellico` starts a
-  detached, niced `--update-only` run on launch when the ledger is missing
-  or more than ten minutes old (`TELLICO_SAVINGS_AUTO=0` off). Prices come from
-  models.dev, cached a day, with a small built-in fallback; context tiers are
-  ignored because a lead here stays under 128k. Codex's `input_tokens`
-  includes the cached part and `output_tokens` the reasoning; OpenCode keeps
-  reasoning separate -- `tests/savings_test.py` pins each. Each run (and
-  the launcher's background one) then pushes the rows that changed since the
-  last push to the relay's `POST /tellico/usage` with the device's gateway
-  key; the relay validates, upserts into its own `frontier-usage.db` and
-  Grafana's **Frontier savings** dashboard reads it as data source
-  `tellico-usage`. Numbers only, session ids hashed -- keep it that way; the
-  table is visible to anyone with a Grafana login. That route stores and
-  never forwards, so it does not widen what the relay can make a plugin do.
+- **The frontier lead is gone** (removed 2026-12-15, the user's decision):
+  a hosted model leading the Qwen workers -- first the `claude-tellico` /
+  `codex-tellico` MCP bridge, then `frontier-tellico` in OpenCode with
+  `plugins/frontier-guard`, `prompts/frontier.md`, `tellico-savings`, the
+  relay's `POST /tellico/usage` and Grafana's Frontier savings dashboard.
+  Do not reintroduce a hosted lead. `install.sh` and `uninstall.sh` still
+  delete what older installs left (files, the savings ledger, and t3code's
+  `tellico-frontier` instance with its picker preferences);
+  `dashboard/grafana/datasource.yaml` deletes the retired data source;
+  `opencode-tellico --frontier` exits 2 with a pointer to `--orchestrate`.
+  Two facts measured for it still hold for any provider: a per-launch
+  `provider.<id>` entry, even just a model `limit`, makes OpenCode list
+  that provider's whole catalogue in every model picker (2.2.5), so never
+  write one for a provider the device has no credential for; and a
+  session's own permission rules (t3code's full-access `*: allow`) beat an
+  agent's deny (2.2.5, 2026-11-14).
 - Magic Context is on by default in `opencode-tellico` and `pi-tellico`;
   `--no-magic-context` (or `TELLICO_MAGIC_CONTEXT=0`) turns it off for
   OpenCode. The launcher names `@cortexkit/opencode-magic-context` at a

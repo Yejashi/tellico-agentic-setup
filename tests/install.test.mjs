@@ -18,7 +18,8 @@ test("a fresh install contains every plugin the config names", t => {
   const key = join(home, "key");
   writeFileSync(key, "sk-tellico-test\n", { mode: 0o600 });
   const result = spawnSync("sh", [join(root, "install.sh"), "--gateway", "--api-key-file", key, "--no-start"], {
-    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, ".config") },
+    env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, ".config"),
+      XDG_STATE_HOME: join(home, ".local/state"), XDG_CACHE_HOME: join(home, ".cache") },
     input: "",
     encoding: "utf8",
     timeout: 60000,
@@ -51,6 +52,7 @@ function t3codeHome(t, settings) {
   const key = join(home, "key");
   writeFileSync(key, "sk-tellico-test\n", { mode: 0o600 });
   const env = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, ".config"), T3CODE_HOME: t3,
+    XDG_STATE_HOME: join(home, ".local/state"), XDG_CACHE_HOME: join(home, ".cache"),
     PATH: stubs + ":" + process.env.PATH };
   const settingsPath = join(t3, "userdata/settings.json");
   return {
@@ -83,12 +85,8 @@ test("install adds a Tellico t3code instance and keeps the user's settings and O
     environment: [{ name: "TELLICO_T3CODE", value: "1", sensitive: false }],
     config: { binaryPath: f.binary },
   });
-  // A second instance whose build agent is the frontier lead.
-  assert.deepEqual(settings.providerInstances["tellico-frontier"], {
-    driver: "opencode", displayName: "Tellico Frontier", enabled: true,
-    environment: [{ name: "TELLICO_T3CODE", value: "frontier", sensitive: false }],
-    config: { binaryPath: f.binary },
-  });
+  // The "Tellico Frontier" instance older installs added is retired.
+  assert.equal(settings.providerInstances["tellico-frontier"], undefined);
   assert.match(readFileSync(join(f.home, ".config/tellico-qwen/client.env"), "utf8"), /^TELLICO_T3CODE_INSTANCE='1'$/m);
 });
 
@@ -106,9 +104,69 @@ test("a rerun keeps the user's changes to the instance and does not repeat the v
   assert.deepEqual(tellico.environment.map(variable => variable.name).sort(), ["TELLICO_T3CODE", "TELLICO_THINK"]);
 });
 
+// The frontier lead was removed on 2026-12-15. A reinstall takes its t3code
+// instance and the picker preferences t3code keeps under that name with it,
+// but only while the instance still runs this setup's launcher.
+function legacyFrontier(binaryPath) {
+  return {
+    providerInstances: {
+      opencode: { driver: "opencode", enabled: true },
+      "tellico-frontier": {
+        driver: "opencode", displayName: "Tellico Frontier", enabled: true,
+        environment: [{ name: "TELLICO_T3CODE", value: "frontier", sensitive: false }],
+        config: { binaryPath },
+      },
+    },
+    providerModelPreferences: {
+      tellico: { hiddenModels: ["a"] },
+      "tellico-frontier": { hiddenModels: ["b"], modelOrder: ["c"] },
+    },
+  };
+}
+
+test("a reinstall removes the retired Tellico Frontier instance and its picker preferences", t => {
+  const f = t3codeHome(t, {});
+  writeFileSync(f.settingsPath, JSON.stringify(legacyFrontier(f.binary)));
+  f.install();
+  const settings = f.settings();
+  assert.equal(settings.providerInstances["tellico-frontier"], undefined);
+  assert.equal(settings.providerModelPreferences["tellico-frontier"], undefined);
+  assert.deepEqual(settings.providerModelPreferences.tellico, { hiddenModels: ["a"] });
+  assert.equal(settings.providerInstances.tellico.config.binaryPath, f.binary);
+  assert.deepEqual(settings.providerInstances.opencode, { driver: "opencode", enabled: true });
+  // One the user repointed at another binary is theirs.
+  const repointed = t3codeHome(t, legacyFrontier("/opt/other/opencode"));
+  repointed.install();
+  assert.equal(repointed.settings().providerInstances["tellico-frontier"].config.binaryPath, "/opt/other/opencode");
+  assert.deepEqual(repointed.settings().providerModelPreferences["tellico-frontier"], { hiddenModels: ["b"], modelOrder: ["c"] });
+});
+
+test("a reinstall removes the frontier lead's and tellico-savings' files", t => {
+  const f = t3codeHome(t);
+  const legacy = [
+    ".config/tellico-qwen/prompts/frontier.md",
+    ".config/tellico-qwen/savings/tellico_savings.py",
+    ".config/tellico-qwen/plugins/frontier-guard/index.js",
+    ".config/tellico-qwen/plugins/frontier-guard/package.json",
+    ".local/bin/tellico-savings",
+    ".local/state/tellico-qwen/savings-ledger.json",
+    ".cache/tellico-qwen/models-dev.json",
+  ];
+  for (const path of legacy) {
+    mkdirSync(join(f.home, path, ".."), { recursive: true });
+    writeFileSync(join(f.home, path), "old\n");
+  }
+  f.install();
+  for (const path of legacy) assert.equal(existsSync(join(f.home, path)), false, path);
+  assert.equal(existsSync(join(f.home, ".config/tellico-qwen/savings")), false);
+  assert.equal(existsSync(join(f.home, ".config/tellico-qwen/plugins/frontier-guard")), false);
+});
+
 test("--no-t3code removes the instance and is remembered; --t3code restores it", t => {
   const f = t3codeHome(t, {});
   f.install();
+  writeFileSync(f.settingsPath, JSON.stringify({ ...f.settings(), ...legacyFrontier(f.binary),
+    providerInstances: { ...f.settings().providerInstances, ...legacyFrontier(f.binary).providerInstances } }));
   f.install(["--no-t3code"]);
   assert.equal(f.settings().providerInstances.tellico, undefined);
   assert.equal(f.settings().providerInstances["tellico-frontier"], undefined);

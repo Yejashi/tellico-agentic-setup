@@ -15,12 +15,14 @@ command -v grafana >/dev/null 2>&1 || { echo 'install-grafana.sh: Grafana is not
 
 sudo chown -R grafana:grafana /var/lib/grafana/plugins
 python3 "$here/build_dashboard.py" >/dev/null
-python3 "$here/build_savings_dashboard.py" >/dev/null
 sudo install -m 0644 "$here/datasource.yaml" /etc/grafana/provisioning/datasources/tellico.yaml
 sudo install -m 0644 "$here/dashboards.yaml" /etc/grafana/provisioning/dashboards/tellico.yaml
 sudo install -d -o root -g grafana -m 0755 /var/lib/grafana/dashboards/tellico
 sudo install -m 0644 "$here/tellico.json" /var/lib/grafana/dashboards/tellico/tellico.json
-sudo install -m 0644 "$here/tellico-savings.json" /var/lib/grafana/dashboards/tellico/tellico-savings.json
+# The Frontier savings dashboard was retired on 2026-12-15. Grafana drops a
+# file-provisioned dashboard when its file goes (dashboards.yaml does not set
+# disableDeletion); datasource.yaml deletes its data source.
+sudo rm -f /var/lib/grafana/dashboards/tellico/tellico-savings.json
 
 # Loopback only, served under /grafana/ by Caddy. Written once, between markers.
 if ! grep -q '^# >>> tellico' /etc/default/grafana-server 2>/dev/null; then

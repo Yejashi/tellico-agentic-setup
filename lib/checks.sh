@@ -935,8 +935,6 @@ TELLICO_INSTALLED_COPIES='lib/checks.sh
 prompts/orchestrate.md
 prompts/worker.md
 prompts/build.md
-prompts/frontier.md
-savings/tellico_savings.py
 plugins/secret-guard/index.js
 plugins/secret-guard/package.json
 plugins/dispatch-balance/index.js
@@ -945,8 +943,6 @@ plugins/compaction-guard/index.js
 plugins/compaction-guard/package.json
 plugins/disk-guard/index.js
 plugins/disk-guard/package.json
-plugins/frontier-guard/index.js
-plugins/frontier-guard/package.json
 plugins/remote-control/index.js
 plugins/remote-control/protocol.js
 plugins/remote-control/package.json
@@ -966,7 +962,6 @@ plugins/tui-v2/subagents/package.json'
 
 # Commands installed into the PATH directory rather than the config directory.
 TELLICO_INSTALLED_COMMANDS='opencode-tellico
-tellico-savings
 pi-tellico
 crush-tellico
 hermes-tellico
@@ -1246,13 +1241,16 @@ tellico_check_gateway() {
 # its build agent; t3code's own OpenCode instance is left as it was. A
 # displayName, accent colour, enabled state or extra variable the user gave
 # the instance is kept. "remove" deletes the instance only while it still runs
-# $3. Returns 2 without python3, 1 when the file is not a JSON object or holds
-# a "tellico" instance of another driver, 0 otherwise.
+# $3, together with the model-picker preferences t3code keeps under its name.
+# The optional $4 names another instance to remove instead: older installs
+# also added "tellico-frontier", retired on 2026-12-15. Returns 2 without
+# python3, 1 when the file is not a JSON object or holds an instance of that
+# name with another driver, 0 otherwise.
 tellico_t3code_instance() {
   command -v python3 >/dev/null 2>&1 || return 2
-  python3 - "$1" "$2" "$3" "${4:-tellico}" "${5:-Tellico}" "${6:-1}" <<'TELLICO_PY'
+  python3 - "$1" "$2" "$3" "${4:-tellico}" <<'TELLICO_PY'
 import json, os, sys
-action, path, binary, name, display, mode = sys.argv[1:7]
+action, path, binary, name = sys.argv[1:5]
 try:
     with open(path, encoding="utf-8") as handle:
         settings = json.load(handle)
@@ -1272,14 +1270,17 @@ if action == "remove":
     if current is None or (current.get("config") or {}).get("binaryPath") != binary:
         sys.exit(0)
     del instances[name]
+    preferences = settings.get("providerModelPreferences")
+    if isinstance(preferences, dict):
+        preferences.pop(name, None)
 else:
     instance = dict(current or {})
     instance["driver"] = "opencode"
-    instance.setdefault("displayName", display)
+    instance.setdefault("displayName", "Tellico")
     instance.setdefault("enabled", True)
     environment = [variable for variable in instance.get("environment", [])
                    if isinstance(variable, dict) and variable.get("name") != "TELLICO_T3CODE"]
-    environment.append({"name": "TELLICO_T3CODE", "value": mode, "sensitive": False})
+    environment.append({"name": "TELLICO_T3CODE", "value": "1", "sensitive": False})
     instance["environment"] = environment
     instance["config"] = dict(instance.get("config") or {}, binaryPath=binary)
     instances[name] = instance

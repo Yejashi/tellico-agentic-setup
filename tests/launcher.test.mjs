@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -527,146 +527,25 @@ test("every Tellico model is declared to take images", () => {
   }
 });
 
-// --frontier puts a hosted model in the lead and keeps the Qwen workers.
-test("frontier-tellico plans and dispatches but cannot edit, and only the two workers", () => {
-  const lead = config.agent["frontier-tellico"];
-  assert.equal(lead.mode, "primary");
-  assert.equal(lead.model, "openai/gpt-6.1-terra");
-  assert.equal(lead.prompt, "{file:./prompts/frontier.md}");
-  assert.equal(lead.steps, 200);
-  // No variant: the launcher's model-level reasoning effort is the one
-  // default (TELLICO_FRONTIER_EFFORT), so t3code gets it too. No
-  // temperature a reasoning model may reject.
-  assert.equal(lead.variant, undefined);
-  assert.equal(lead.temperature, undefined);
-  // Unenforced delegation is not delegation: measured frontier leads given the
-  // choice dispatched nothing. Everything else matches the Qwen orchestrator.
-  assert.equal(lead.permission.edit, "deny");
-  assert.deepEqual({ ...lead.permission, edit: "allow" }, config.agent["orchestrate-tellico-0"].permission);
-});
-
-test("--frontier opens on frontier-tellico, with overhead on the local quiet model", t => {
-  const { captured, status } = fixture(t).run(["0", "--frontier"]);
-  assert.equal(status, 0);
-  assert.equal(captured.config.default_agent, "frontier-tellico");
-  assert.equal(captured.config.agent["frontier-tellico"], undefined);
-  assert.equal(captured.config.small_model, "tellico-0/qwen3.8-27b-gsq-iq3s-quiet");
-  assert.equal(captured.config.agent.compaction.model, "tellico-0/qwen3.8-27b-gsq-iq3s-quiet");
-  assert.equal(captured.background, "false");
-});
-
-// frontier-tellico can carry any model (tab, the VS Code picker, t3code), so
-// the usual frontier models are capped -- but a provider block alone makes
-// OpenCode list that provider in every picker, so only credentialed ones.
-// frontier-tellico can carry any model (tab, the VS Code picker, t3code), so
-// the usual frontier models are capped -- but a provider block alone makes
-// OpenCode list that provider in every picker, so only credentialed ones.
-test("frontier models are capped at the Qwen window, for providers this device can reach", t => {
-  const qwen = config.provider["tellico-0"].models["qwen3.8-27b-gsq-iq3s"].limit;
+// The frontier lead was removed on 2026-12-15. Its flags are refused rather
+// than passed through to OpenCode, and nothing of it is left in a session.
+test("the removed frontier lead leaves no agent, plugin or flag behind", t => {
   const f = fixture(t);
-  const hosted = provider => Object.fromEntries(Object.entries(provider).filter(([id]) => !id.startsWith("tellico-")));
-  assert.deepEqual(hosted(f.run(["0"]).captured.config.provider), {});
-  const keyed = hosted(f.run(["0"], { OPENAI_API_KEY: "k" }).captured.config.provider);
-  assert.deepEqual(Object.keys(keyed), ["openai"]);
-  assert.deepEqual(Object.keys(keyed.openai.models).sort(), ["gpt-6.1-sol", "gpt-6.1-terra"]);
-  for (const model of Object.values(keyed.openai.models)) {
-    assert.deepEqual(model.limit, qwen);
-    // The lead's effort as a model-level default: t3code sends no variant.
-    assert.deepEqual(model.options, { reasoningEffort: "high" });
-  }
-  // A ChatGPT sign-in is an "openai" entry in OpenCode's credential store.
-  const data = join(f.dir, "data");
-  mkdirSync(join(data, "opencode"), { recursive: true });
-  writeFileSync(join(data, "opencode", "auth.json"), JSON.stringify({ openai: { type: "oauth" } }));
-  const signedIn = hosted(f.run(["0"], { XDG_DATA_HOME: data, TELLICO_FRONTIER_EFFORT: "xhigh" }).captured.config.provider);
-  assert.equal(signedIn.openai.models["gpt-6.1-sol"].options.reasoningEffort, "xhigh");
-  // OpenCode 2.2.5 keeps sign-ins in its database, not auth.json.
-  const dbData = join(f.dir, "dbdata");
-  mkdirSync(join(dbData, "opencode"), { recursive: true });
-  const made = spawnSync("python3", ["-I", "-c", "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); "
-    + "d.execute('create table credential (id text, integration_id text, label text, value text, active integer)'); "
-    + "d.execute(\"insert into credential values ('c1', 'openai', 'OpenAI', 'secret-token', 1)\"); d.commit()",
-    join(dbData, "opencode", "opencode.db")]);
-  assert.equal(made.status, 0);
-  const fromDb = hosted(f.run(["0"], { XDG_DATA_HOME: dbData }).captured.config.provider);
-  assert.deepEqual(Object.keys(fromDb.openai.models).sort(), ["gpt-6.1-sol", "gpt-6.1-terra"]);
-  assert.equal(f.run(["serve"], { XDG_DATA_HOME: dbData, TELLICO_T3CODE: "frontier" }).captured.config.model,
-    "openai/gpt-6.1-terra");
-  // An explicit choice is capped even without a credential we can see.
-  const explicit = f.run(["--frontier"]).captured.config.provider;
-  assert.deepEqual(Object.keys(explicit.openai.models), ["gpt-6.1-terra"]);
-  const other = f.run(["--frontier-model", "anthropic/claude-x"]).captured.config.provider;
-  assert.deepEqual(other.anthropic.models["claude-x"], { limit: qwen });  // Effort is OpenAI-only.
-  const own = f.run(["0"], { XDG_DATA_HOME: data, TELLICO_FRONTIER_CAP: "openai/gpt-7 bad 'x/y\"" }).captured.config.provider;
-  // The lead's own model is always capped; the list adds to it.
-  assert.deepEqual(Object.keys(own.openai.models).sort(), ["gpt-6.1-terra", "gpt-7"]);
-  assert.equal(f.run(["0"], { TELLICO_FRONTIER_EFFORT: "high'" }).status, 2);
-});
-
-test("--frontier-model and TELLICO_FRONTIER_MODEL repoint the lead, and run uses it", t => {
-  const f = fixture(t);
-  const viaFlag = f.run(["--frontier-model", "openrouter/openai/gpt-6.1-sol"]).captured.config;
-  assert.equal(viaFlag.default_agent, "frontier-tellico");
-  assert.equal(viaFlag.agent["frontier-tellico"].model, "openrouter/openai/gpt-6.1-sol");
-  assert.ok(viaFlag.provider.openrouter.models["openai/gpt-6.1-sol"].limit);
-  const run = f.run(["--frontier", "run", "hi"], { TELLICO_FRONTIER_MODEL: "openai/gpt-6.1-sol" }).captured;
-  assert.deepEqual(run.args, ["run", "--standalone", "--model", "openai/gpt-6.1-sol", "hi"]);
-  assert.deepEqual(f.run(["--frontier", "run", "hi"]).captured.args.slice(2, 4), ["--model", "openai/gpt-6.1-terra"]);
+  assert.equal(config.agent["frontier-tellico"], undefined);
+  assert.ok(!config.plugin.some(p => p.includes("frontier")));
+  assert.equal(f.run(["--frontier"]).status, 2);
+  assert.equal(f.run(["0", "--frontier-model", "openai/x"]).status, 2);
+  // A t3code instance still set to the retired mode gets no build override.
+  const old = f.run(["serve"], { TELLICO_T3CODE: "frontier" }).captured.config;
+  assert.equal(old.agent.build, undefined);
+  assert.equal(old.model, "tellico-1/qwen3.8-27b-gsq-iq3s");
+  assert.equal(old.provider?.openai, undefined);
   assert.equal(f.run(["run", "hi"]).captured.args[3], "tellico-1/qwen3.8-27b-gsq-iq3s");
-  assert.equal(f.run([], { TELLICO_FRONTIER: "1" }).captured.config.default_agent, "frontier-tellico");
-});
-
-test("--frontier takes --steps but not --think, and shares the provider block", t => {
-  const f = fixture(t);
-  writeFileSync(join(f.installed, "client.env"), "TELLICO_MODE='tunnel'\nTELLICO_GATEWAY_URL='https://gw.example/v1'\n");
-  writeFileSync(join(f.installed, "api-key.gateway"), "k", { mode: 0o600 });
-  const { captured } = f.run(["--frontier", "--think", "low", "--steps", "500", "--connection", "gateway"]);
-  const lead = captured.config.agent["frontier-tellico"];
-  assert.deepEqual(lead, { steps: 500 });
-  assert.equal(captured.config.agent["tellico-worker-0"].variant, "low");
-  assert.equal(captured.config.provider["tellico-0-worker"].options.baseURL, "https://gw.example/v1/node0");
-  assert.ok(captured.config.provider.openai.models["gpt-6.1-terra"].limit);
-});
-
-test("a frontier model that is not provider/model is refused before launch", t => {
-  const f = fixture(t);
-  for (const model of ["claude-sonnet-5-5", "/x", "x/", 'a/b"c', "a/b c"]) {
-    assert.equal(f.run(["--frontier-model", model]).status, 2, model);
-  }
-  assert.equal(f.run([], { TELLICO_FRONTIER: "maybe" }).status, 2);
-});
-
-test("the launcher's frontier default is the model the config gives the agent", () => {
-  const launcher = readFileSync(join(root, "bin/opencode-tellico"), "utf8");
-  assert.match(launcher, new RegExp(`^frontier_default=${config.agent["frontier-tellico"].model}$`, "m"));
-});
-
-test("TELLICO_T3CODE=frontier makes t3code's build agent the frontier lead", t => {
-  const f = fixture(t);
-  const { captured, status } = f.run(["serve"], { TELLICO_T3CODE: "frontier" });
-  assert.equal(status, 0);
-  const build = captured.config.agent.build;
-  const lead = config.agent["frontier-tellico"];
-  assert.equal(build.model, lead.model);
-  assert.equal(build.prompt, `{file:${join(f.installed, "prompts/frontier.md")}}`);
-  assert.deepEqual(build.permission, { edit: "deny", task: lead.permission.task, doom_loop: "deny" });
-  assert.equal(build.variant, undefined);
-  // No credential: the picker keeps opening on the local model.
-  assert.equal(captured.config.model, "tellico-1/qwen3.8-27b-gsq-iq3s");
-  const keyed = f.run(["serve"], { TELLICO_T3CODE: "frontier", OPENAI_API_KEY: "k" }).captured.config;
-  assert.equal(keyed.model, "openai/gpt-6.1-terra");
-  const sol = f.run(["serve"], { TELLICO_T3CODE: "frontier", TELLICO_FRONTIER_MODEL: "openai/gpt-6.1-sol", OPENAI_API_KEY: "k" }).captured.config;
-  assert.equal(sol.agent.build.model, "openai/gpt-6.1-sol");
-  assert.equal(sol.model, "openai/gpt-6.1-sol");
-});
-
-test("frontier-guard is registered beside the other guards", () => {
-  assert.ok(config.plugin.includes("__TELLICO_PLUGIN_DIR__/frontier-guard"));
 });
 
 // Workers think at xhigh by default. On OpenCode 2 a session opened directly
-// on a worker agent (the Claude/Codex bridge's "run --agent") does not apply
-// the agent's variant, so the worker providers carry the level as well.
+// on a worker agent ("run --agent") does not apply the agent's variant, so
+// the worker providers carry the level as well.
 test("workers think at xhigh unless --think or TELLICO_WORKER_THINK say otherwise", t => {
   const f = fixture(t);
   const kwargs = (captured, provider) =>
@@ -691,8 +570,8 @@ test("workers think at xhigh unless --think or TELLICO_WORKER_THINK say otherwis
   assert.equal(f.run(["0"], { TELLICO_WORKER_THINK: "high" }).status, 2);
 });
 
-// "run --agent tellico-worker-N" is how the Claude/Codex bridge starts a
-// worker. The launcher's own --model would put it on the lead's provider
+// "run --agent tellico-worker-N" starts a worker by hand. The launcher's
+// own --model would put it on the lead's provider
 // (no worker header for the gateway), and on 2.2.5 only the session variant
 // in "provider/model#variant" reliably sets its thinking level.
 test("a run opened on a worker gets the worker provider and the workers' level", t => {
@@ -705,34 +584,9 @@ test("a run opened on a worker gets the worker provider and the workers' level",
   assert.equal(model(f.run(["run", "--agent", "tellico-worker-0", "hi"], { TELLICO_WORKER_THINK: "off" }).captured.args),
     "tellico-0-worker/qwen3.8-27b-gsq-iq3s#off");
   // Another agent keeps its own model; an explicit --model is the user's.
-  assert.equal(f.run(["run", "--agent", "frontier-tellico", "hi"]).captured.args.indexOf("--model"), -1);
+  assert.equal(f.run(["run", "--agent", "orchestrate-tellico-0", "hi"]).captured.args.indexOf("--model"), -1);
   const own = f.run(["run", "--agent", "tellico-worker-1", "--model", "x/y", "hi"]).captured.args;
   assert.equal(own.filter(a => a === "--model").length, 1);
   assert.equal(model(own), "x/y");
 });
 
-// The bridge used to refresh tellico-savings' ledger; with the frontier lead
-// in OpenCode, the launcher does it, in the background, at most every 10 min.
-test("a launch refreshes the savings ledger in the background, throttled", async t => {
-  const f = fixture(t);
-  const marker = join(f.dir, "savings-ran");
-  mkdirSync(join(f.installed, "savings"), { recursive: true });
-  writeFileSync(join(f.installed, "savings", "tellico_savings.py"),
-    `open(${JSON.stringify(marker)}, "a").write("ran\\n")\n`);
-  const state = join(f.dir, "state");
-  const env = { XDG_STATE_HOME: state, HOME: f.dir };
-  const runs = () => existsSync(marker) ? readFileSync(marker, "utf8").split("\n").filter(Boolean).length : 0;
-  const settle = () => new Promise(resolve => setTimeout(resolve, 1500));
-  f.run(["0"], { ...env, TELLICO_SAVINGS_AUTO: "0" });
-  await settle();
-  assert.equal(runs(), 0);
-  f.run(["0"], env);
-  await settle();
-  assert.equal(runs(), 1);
-  // A fresh ledger means it ran in the last ten minutes: skip.
-  mkdirSync(join(state, "tellico-qwen"), { recursive: true });
-  writeFileSync(join(state, "tellico-qwen", "savings-ledger.json"), "{}");
-  f.run(["0"], env);
-  await settle();
-  assert.equal(runs(), 1);
-});

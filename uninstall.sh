@@ -26,9 +26,12 @@ if [ -x "$bin_dir/tellico-qwen-tunnel" ]; then
   "$bin_dir/tellico-qwen-tunnel" stop >/dev/null 2>&1 || true
 fi
 
-# install.sh added a "tellico" OpenCode instance to t3code's settings. It goes
-# only while it still runs this setup's opencode-tellico; the rest of the file,
-# and an instance the user repointed, are theirs.
+# install.sh added a "tellico" OpenCode instance to t3code's settings, and
+# older installs a "tellico-frontier" one too (the frontier lead, retired on
+# 2026-12-15). Each goes only while it still runs this setup's
+# opencode-tellico; the rest of the file, and an instance the user repointed,
+# are theirs. Legacy frontier and savings files below are listed for the same
+# reason: an install made before the removal may still have them.
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 t3code_settings="${T3CODE_HOME:-"$HOME/.t3"}/userdata/settings.json"
 if [ -f "$t3code_settings" ] && [ -r "$script_dir/lib/checks.sh" ]; then

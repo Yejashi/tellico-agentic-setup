@@ -6,8 +6,8 @@ import { join } from "node:path";
 
 import guard from "../plugins/secret-guard/index.js";
 
-// OpenCode keeps a hosted provider's key -- the one a --frontier lead uses --
-// in its own credential store, which workers running "*": "allow" could read.
+// OpenCode keeps hosted provider keys in its own credential store, which
+// workers running "*": "allow" could read.
 test("OpenCode's credential store is blocked for read and shell alike", async t => {
   const dir = mkdtempSync(join(tmpdir(), "tellico-secret-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -127,8 +127,7 @@ OpenCode gets two primary agents per node and two node-pinned subagents:
 |---|---|
 | `build-tellico-0`, `build-tellico-1` | The default. One agent, one server, no delegation. Reads, edits and runs checks itself. |
 | `orchestrate-tellico-0`, `orchestrate-tellico-1` | Started with `--orchestrate`. Implements, checks and integrates directly; delegates substantial independent work when it helps. Workers may remain idle. |
-| `frontier-tellico` | Started with `--frontier`, or `tab`. A hosted frontier model (GPT-6.1 Terra at high effort by default, or Sol) that plans, briefs the workers, checks their work and integrates it; cannot edit files. |
-| `tellico-worker-0`, `tellico-worker-1` | Subagents the orchestrate and frontier leads dispatch to, one pinned to each node. |
+| `tellico-worker-0`, `tellico-worker-1` | Subagents the orchestrate leads dispatch to, one pinned to each node. |
 
 `tab` switches between the primaries inside a session, so the choice at launch
 is only where the session starts. See
@@ -393,104 +392,6 @@ session, `--steps` extends both primaries, including one selected later with
 opencode-tellico 0 --steps 100000
 opencode-tellico 0 --orchestrate --steps 100000
 ```
-
-### Frontier lead
-
-A frontier model plans, decides, briefs and verifies; the two Qwen workers do
-the investigation, reading, editing and test runs. The local model executes a
-well-specified task reliably but weighs broad, ambiguous work poorly; the
-frontier model is the reverse and is the metered part. The lead cannot edit
-files itself, because a frontier lead that is merely *allowed* to delegate
-measurably does not. See [`docs/frontier-lead.md`](docs/frontier-lead.md) for
-the published experience this is built on and what was measured here.
-
-It is `frontier-tellico`, an OpenCode agent, so everything this setup
-configures applies: the workers are real subagents you can watch in the
-sidebar, in t3code (the **Tellico Frontier** provider, below) and on the phone
-relay, with Magic Context, the guard plugins and `serve`. It defaults to
-OpenAI's GPT-6.1 Terra at high reasoning effort; Sol is one switch away.
-OpenAI lets a ChatGPT plan be used from other apps, and OpenCode has that
-sign-in built in, so no API key is needed.
-
-```bash
-opencode auth login                    # once: OpenAI, then "ChatGPT" sign-in
-opencode-tellico --frontier            # Terra, high effort
-opencode-tellico --frontier-model openai/gpt-6.1-sol
-export TELLICO_FRONTIER_MODEL=openai/gpt-6.1-sol    # make Sol the default
-```
-
-`tab` (or the VS Code picker) reaches it in any session. `TELLICO_FRONTIER=1`
-and `TELLICO_FRONTIER_MODEL` are the environment forms, and the model applies
-when you `tab` to it as well. `TELLICO_FRONTIER_EFFORT` (default `high`) sets
-its reasoning effort as a model-level default, so t3code, which sends no
-variant of its own, gets it too; a level picked with `ctrl+t` or in t3code's
-picker wins, and OpenCode remembers that pick for the model. `--steps`
-applies to it; `--think` is the workers' setting. The workers think at
-`xhigh` (`TELLICO_WORKER_THINK`).
-
-Its window is held to the workers' 168k, which is required rather than merely
-cheaper: compaction, titles and the Magic Context historian all run on the
-local model. The cap covers the model you name plus Terra and Sol
-(`TELLICO_FRONTIER_CAP` changes the list), for providers this device has a key
-or `opencode auth login` entry for -- capping one without would list its
-models in every picker. The lead cannot edit files: its agent denies `edit`,
-and `plugins/frontier-guard` repeats that at execution time, because t3code's
-full-access mode writes session rules that would otherwise override it.
-`secret-guard` blocks reads of OpenCode's credential store
-(`~/.local/share/opencode/auth.json`), where the sign-in is kept, because the
-workers allow every tool.
-
-Claude models are not used for this. Anthropic permits subscription
-credentials only in Claude Code itself, which is why `claude-tellico` and
-`codex-tellico` (Claude Code or Codex leading the workers through an MCP
-bridge) existed; they were removed on 2026-11-14 in favour of this, which
-shows the workers' progress and runs through `serve` and t3code.
-
-pi and Crush have no subagents, so there is no frontier mode for them. Hermes
-does; see [`docs/frontier-lead.md`](docs/frontier-lead.md) for where it stands.
-
-#### What it costs, and what it saved
-
-```bash
-tellico-savings              # last 30 days: actual spend, frontier-only estimate, saved
-tellico-savings 7d --json
-tellico-savings dashboard    # writes ~/.local/state/tellico-qwen/savings.html and opens it
-```
-
-It reads what the tools already record -- Claude Code transcripts, Codex
-rollouts and OpenCode's own database -- so nothing extra is logged while you
-work. A session counts as a frontier lead when it ran on `frontier-tellico`
-(or, before 2026-11-14, loaded the `claude-tellico`/`codex-tellico` worker
-bridge); ordinary Claude Code and Codex use is left out. **Actual** is the lead's own tokens at
-its model's list price (models.dev, cached for a day). **Frontier only** adds
-the workers' tokens at that same model's prices, keeping their cached and
-uncached split, and **saved** is the difference. That is an estimate, not a
-measured comparison: the frontier model would not have taken exactly the
-workers' steps, tokenizers differ, and the lead's coordination overhead is
-counted as spent either way. On a Claude or ChatGPT plan, read the dollars as
-plan usage at list prices.
-
-**Every device in one place.** After each refresh `tellico-savings` also
-pushes this device's rows to the relay on the gateway host, authenticated
-with the gateway key, and Grafana there shows them together in the
-**Frontier savings** dashboard (`/grafana/`, folder Tellico): actual vs.
-frontier-only per day, by device, by lead and model, and tokens, filterable
-by user and device. Only numbers travel -- kind, lead tool, model, day, token
-counts, list-price cost, worker-minutes and a device name (`TELLICO_DEVICE`,
-default the hostname); session ids are hashed, and no prompt, path or project
-name is sent. Only rows that changed since the last push are sent, and a
-device that is offline catches up next time. A tunnel-mode device pushes
-only if it also has a gateway key (`api-key.gateway`). `--no-push` or
-`TELLICO_SAVINGS_PUSH=0` keeps a device local.
-
-Results go into a ledger (`~/.local/state/tellico-qwen/savings-ledger.json`)
-that keeps a session after its source is pruned. `opencode-tellico` refreshes
-it, and pushes, in the background on launch at most every ten minutes
-(`TELLICO_SAVINGS_AUTO=0` turns that off), and every `tellico-savings` run
-does too. The report also lists worker runs with no frontier lead (not
-counted as saved) and what your all-local `build-tellico`/`orchestrate-tellico`
-sessions would have cost on GPT-6.1 Terra (`--reference` picks another model).
-`uninstall.sh` leaves the ledger.
 
 Both modes use medium reasoning by default and retain the credential guard and
 OpenCode's external-directory permission behavior. Repository instructions
@@ -1101,25 +1002,13 @@ limit, with no delegation. Its explicit `allow` permissions are left out so
 that t3code's approval modes still apply. Plan mode is OpenCode's stock
 `plan` on the same model, and orchestration is not reachable from t3code.
 
-A second instance, **Tellico Frontier** (`TELLICO_T3CODE=frontier`), makes
-`build` the [frontier lead](#frontier-lead) instead: pick a frontier model in
-t3code's model picker -- `openai/gpt-6.1-terra` or `-sol` after signing in to
-OpenAI with `opencode auth login` (a ChatGPT plan works) -- and it plans and
-verifies while the Qwen workers do the edits; t3code shows each worker as a
-child thread. Its reasoning effort is `TELLICO_FRONTIER_EFFORT` (high) unless
-you pick a level in t3code. The picker opens on `TELLICO_FRONTIER_MODEL`
-(default Terra) when this device has a credential for it, otherwise on the
-local model; picking a Qwen model there gives a
-Qwen lead that cannot edit. t3code's full-access and auto-accept modes write
-session rules that would let the lead edit anyway, so
-`plugins/frontier-guard` blocks the lead's write tools at execution time;
-the workers are unaffected. Plan mode is still OpenCode's `plan`.
-
 Settings given to the instance in t3code -- a name, colour, extra environment
 variables such as `TELLICO_THINK=low`, or turning it off -- survive a rerun.
 `./install.sh --no-t3code` takes the instance out, and `uninstall.sh` does too
 while it still points at this setup's launcher. A device installed before
-t3code was opened gets it on the next `./install.sh --no-start`.
+t3code was opened gets it on the next `./install.sh --no-start`. A rerun also
+removes the **Tellico Frontier** instance older installs added, with its
+model-picker settings, while it still points at this setup's launcher.
 
 ### Images
 

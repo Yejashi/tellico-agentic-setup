@@ -1,5 +1,11 @@
 # Grafana provisioning: the dashboard's SQLite history as a data source.
 apiVersion: 1
+# Retired on 2026-12-15 with the frontier lead. Removing a data source from
+# this file leaves it in Grafana's database, so it is deleted explicitly; the
+# entry can go once every gateway host has run install-grafana.sh since.
+deleteDatasources:
+  - name: Tellico frontier usage
+    orgId: 1
 datasources:
   - name: Tellico history
     uid: tellico-sqlite
@@ -8,12 +14,3 @@ datasources:
     editable: false
     jsonData:
       path: /var/lib/tellico-dashboard/dashboard.db
-  # Frontier-lead usage pushed by each device's tellico-savings, which the
-  # relay stores beside dashboard.db (relay/tellico_relay.py, UsageStore).
-  - name: Tellico frontier usage
-    uid: tellico-usage
-    type: frser-sqlite-datasource
-    isDefault: false
-    editable: false
-    jsonData:
-      path: /var/lib/tellico-dashboard/frontier-usage.db

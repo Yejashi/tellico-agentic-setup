@@ -308,6 +308,12 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request("POST", "/tellico/api/session/ses_x/prompt", {"text": "x" * (relay.MAX_PROMPT + 1)}, phone)[0], 413)
         self.assertEqual(self.request("POST", "/tellico/api/session/ses_x/rm", {}, phone)[0], 404)
 
+    def test_the_retired_usage_route_is_gone(self):
+        # tellico-savings pushed here until the frontier lead was removed.
+        auth = {"Authorization": "Bearer " + self.alice_key}
+        status, _, _ = self.request("POST", "/tellico/usage", {"device": "d", "records": []}, auth)
+        self.assertEqual(status, 404)
+
     def test_static_files_carry_a_strict_policy_and_paths_cannot_escape(self):
         status, body, headers = self.request("GET", "/tellico/")
         self.assertEqual(status, 200)

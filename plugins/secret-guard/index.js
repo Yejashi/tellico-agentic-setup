@@ -39,9 +39,8 @@ const ENV_SECRET_RE = /(^|\/)\.env(\.[A-Za-z0-9_-]+)?$/;
 // API key. .pub is public by definition and stays readable.
 const SSH_PRIVATE_RE = /(^|\/)\.ssh\/(id_[A-Za-z0-9_-]+|[A-Za-z0-9_.-]+_(rsa|dsa|ecdsa|ed25519))$/;
 
-// OpenCode's own credential stores, where "opencode auth login" keeps the
-// hosted provider credential a --frontier lead uses (a ChatGPT sign-in's
-// tokens): auth.json, and since 2.x its database ($XDG_DATA_HOME/opencode/
+// OpenCode's own credential stores, where "opencode auth login" keeps any
+// hosted provider's key or sign-in the user has made: auth.json, and since 2.x its database ($XDG_DATA_HOME/opencode/
 // opencode.db, table credential), with SQLite's -wal/-shm beside it.
 const OPENCODE_AUTH_RE = /(^|\/)opencode\/(auth\.json|opencode\.db(-wal|-shm|-journal)?)$/;
 
