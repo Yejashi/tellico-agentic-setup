@@ -988,7 +988,8 @@ with `--usage-file` and a one-word prompt:
 
 That is ~3.7k of system prompt, ~10.1k of tool schemas for 17 toolsets, and
 ~8.3k of project context -- Hermes loads `AGENTS.md` and `README.md`, and this
-repository's `AGENTS.md` alone is 50 KB. The 43 KB skills snapshot costs
+repository's `AGENTS.md` was 50 KB when this was measured (it is about 16 KB
+since the 2026-12-15 split into `docs/agents/`). The 43 KB skills snapshot costs
 nothing upfront: `--skills ''` measures identically, because skills are
 disclosed through the `skills` tool rather than preloaded.
 
