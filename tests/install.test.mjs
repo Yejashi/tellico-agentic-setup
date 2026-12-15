@@ -74,6 +74,27 @@ test("a fresh install contains every plugin the config names", t => {
     '. "$1/lib/checks.sh"; tellico_check_drift "$1" "$2" "$3"; echo "rc=$? stale=$tellico_drifted absent=$tellico_drift_absent"',
     "sh", root, installed, join(home, ".local/bin")], { encoding: "utf8" });
   assert.equal(drift.stdout.trim(), "rc=0 stale= absent=");
+
+  // The same checks fail when something is changed after installing: an
+  // edited skill, a tellico-* skill the checkout no longer ships, and a role
+  // tail that is gone.
+  const driftNow = () => spawnSync("sh", ["-c",
+    '. "$1/lib/checks.sh"; tellico_check_drift "$1" "$2" "$3"; echo "rc=$? stale=$tellico_drifted absent=$tellico_drift_absent"',
+    "sh", root, installed, join(home, ".local/bin")], { encoding: "utf8" }).stdout.trim();
+  const skill = join(installed, "opencode-home/skills", skills[0], "SKILL.md");
+  writeFileSync(skill, readFileSync(skill, "utf8") + "\nedited\n");
+  mkdirSync(join(installed, "opencode-home/skills/tellico-retired"), { recursive: true });
+  writeFileSync(join(installed, "opencode-home/skills/tellico-retired/SKILL.md"), "---\nname: tellico-retired\n---\n");
+  rmSync(join(installed, "prompts/roles/worker.md"));
+  const after = driftNow();
+  assert.match(after, /^rc=1 /);
+  assert.match(after, new RegExp("stale=.* skills/" + skills[0] + "( |$)"));
+  assert.match(after, /stale=.* skills\/tellico-retired \(no longer shipped\)/);
+  assert.match(after, /absent=.*prompts\/roles\/worker\.md/);
+  const broken = spawnSync("sh", ["-c", '. "$1/lib/checks.sh"; tellico_check_config "$2"', "sh", root,
+    join(installed, "opencode.json")], { encoding: "utf8" });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /prompt not installed: .*prompts\/roles\/worker\.md/);
 });
 
 // install.sh adds a "tellico" OpenCode instance to t3code's settings. Every

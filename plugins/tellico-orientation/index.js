@@ -1,5 +1,5 @@
 // Gives each session a short orientation entry about its working directory:
-// git branch and uncommitted files, the progress file, nested AGENTS.md files,
+// git branch and a count of uncommitted files, the progress file, nested AGENTS.md files,
 // and the project's own test, lint, typecheck and build commands.
 //
 // Why: the first turns of a session in an unfamiliar repository go on
@@ -10,7 +10,8 @@
 // starting edits without looking at the tree's state, which is how a user's
 // uncommitted work gets overwritten. The core prompt (section 3.2) tells the
 // agent to use "an orientation entry (detected test, lint and build commands,
-// branch, uncommitted files)" when it has one and to look up only the rest.
+// branch, a count of uncommitted files)" when it has one and to look up only
+// the rest; section 14.1 still has it run git status --short before editing.
 //
 // How: on a session's first prompt this detects (detect.js) and puts the
 // block with session.instructions.entry.put under key "tellico.project".

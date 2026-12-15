@@ -7,13 +7,13 @@ description: "Load before renaming a symbol across files, moving or splitting mo
 
 There is no language server here, so the inventory comes from rg, the rewrite from a script, and the safety from gates you run after each batch. Dozens of hand edits from memory is the slow, error-prone way.
 
-1. **Record a baseline before touching anything.** Run the project's tests, build and type check and keep the result: [shell: T=/tmp/opencode/$OPENCODE_SESSION_ID; mkdir -p $T; python3 -m pytest -q > $T/before.txt 2>&1; tail -n 3 $T/before.txt]. Failures that already exist are not yours, but you need to know them to compare later. Check `git status --short`; if there is unrelated uncommitted work, leave it alone and keep your changes separable.
+1. **Record a baseline before touching anything.** Run the project's tests, build and type check and keep the result: [shell: D=/tmp/opencode/$OPENCODE_SESSION_ID; mkdir -p $D; python3 -m pytest -q > $D/before.txt 2>&1; tail -n 3 $D/before.txt]. Failures that already exist are not yours, but you need to know them to compare later. Check `git status --short`; if there is unrelated uncommitted work, leave it alone and keep your changes separable.
 
 2. **Inventory every occurrence, including outside the code.**
    - Whole-word matches with line numbers: `rg -n -w 'OldName' --hidden -g '!.git'`
    - Case and separator variants: `rg -n -i 'old[_-]?name'` (catches old_name, oldName, old-name, OLD_NAME)
    - Places a plain search misses: string-based lookups (`getattr(obj, "old_name")`, registries keyed by name, `importlib`), `__all__` and re-exports, entry points in `pyproject.toml` or `package.json`, Makefile, Dockerfile, CI YAML, docs, config files, templates, fixtures, test snapshots.
-   Save the file list and its size: `rg -l -w 'OldName' > $T/refactor-files.txt; wc -l < $T/refactor-files.txt` (with the `T=` prefix from step 1). Classify each hit as rename, keep (a different meaning, a public external name, a changelog entry) or unsure, and resolve the unsure ones by reading them.
+   Save the file list and its size: `rg -l -w 'OldName' > $D/refactor-files.txt; wc -l < $D/refactor-files.txt` (with the `T=` prefix from step 1). Classify each hit as rename, keep (a different meaning, a public external name, a changelog entry) or unsure, and resolve the unsure ones by reading them.
 
 3. **Order the work so the tree keeps working.** Add the new name or API, move callers over, then remove the old one. Leave no shim for internal names. For a name that code outside the repository may import (a published package, a public API, a serialized field), keep the old name (an alias such as `OldName = NewName`, or a re-export) only if the task or the repository's existing practice does; otherwise remove it and say so in the report.
 

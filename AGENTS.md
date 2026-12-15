@@ -250,8 +250,8 @@ all of them.
   and Tellico chose that on 2026-10-14 because leads mishandled background
   bookkeeping (reports still owed, notifications mid-turn, the status file
   racing commits, one lead looping over it); that risk is back by necessity,
-  so `prompts/roles/orchestrate.md` and `plugins/dispatch-balance` tell the lead
-  that a dispatch return is an acknowledgement, that the report arrives as a
+  so `prompts/roles/orchestrate.md` (its "How dispatch works here") tells the
+  lead that a dispatch return is an acknowledgement, that the report arrives as a
   `<background-result>` message, not to poll, sleep or dispatch again to
   check, and to do independent work or end the turn naming what it waits
   for.
@@ -262,11 +262,10 @@ all of them.
 - Consecutive work in one subsystem may resume a worker by passing the
   `sessionID` its dispatch returned. Use a fresh session for unrelated work
   or stale/crowded context; continuity is not a cache guarantee.
-- `plugins/dispatch-balance` adds one fixed system line describing
-  background dispatch, to the orchestrate leads only (it reads the context
-  hook's `agent`; build leads and workers have no subagent tool) -- the same
-  text on every request, so the system prompt stays cacheable -- and never
-  nudges serial dispatch, unequal task sizes or idle workers. The same hook
+- `plugins/dispatch-balance` adds nothing to any prompt: the dispatch
+  guidance is the orchestrate role tail's alone (it used to push a second
+  copy onto every orchestrate request). It never nudges serial dispatch,
+  unequal task sizes or idle workers. Its context hook
   drops `opencode_worktree_remove` from the tool list (see Tool
   permissions). Optional `TELLICO_AGENT_TRACE` writes metadata-only
   tool/dispatch timing to an absolute JSONL path; no prompts, arguments or
@@ -449,9 +448,12 @@ all of them.
   pattern gate for `read` at all, and both workers run `"*": "allow"`, so
   without it a credential can reach a worker report and from there the lead's
   context and `.agent/PLANS.md`. It also blocks `/proc/*/environ` and a bare
-  `env`/`printenv`, because the launchers export keys into the environment
-  the agent's shell inherits. `dispatch-balance` supplies the dispatch
-  guidance and traces metadata; it never requires work merely to occupy a
+  `env`/`printenv`, `export -p` or `set`, because the launchers export keys
+  into the environment the agent's shell inherits; it reads the command with
+  git-guard's shell lexer (`judge.js`, loaded from the sibling plugin
+  directory, the check skipped if it cannot be), so only words in command
+  position count, never quoted text, heredoc bodies or `python3 -c`
+  payloads. `dispatch-balance` trims one tool and traces metadata; it never requires work merely to occupy a
   server. Keeping the overhead agents (compaction, summary, title) from
   thinking is not a plugin's job: they run on the quiet model (see the
   thinking bullet above); agent-level `options` for them would never be sent.
@@ -493,27 +495,43 @@ all of them.
   exists (verified on 2.0.26, and `statfsSync` works in its runtime).
   Allowlist-first: an unmeasurable path is let through.
   `TELLICO_DISK_MIN_FREE` raises the floor, for tests only.
-- Four plugins cost no static tokens and act only on tool calls or a
-  session's first prompt (OpenCode 2.5.0 hooks, verified 2026-12-15).
+- Four more plugins act on tool calls or a session's first prompt
+  (OpenCode 2.5.0 hooks, verified 2026-12-15). Three of them cost no prompt
+  tokens until a tool runs; `tellico-orientation` adds one entry of up to
+  about 1,100 characters (~250 tokens) per session, after `<env>`.
   `tellico-git-guard` throws in `execute.before` on the shell commands that
-  destroy work in one step (`git reset --hard`, `checkout --`/`.`, `restore`
-  without `--staged`, `clean -f`, force push unless
-  `TELLICO_ALLOW_FORCE_PUSH=1`, `commit --no-verify`, `branch -D`, `stash
-  drop|clear`, `rm -r` of `/`, home or the session root, `pkill`/`killall`
-  of every python or node, `docker system prune`/`volume rm`), naming the safe
-  alternative; `judge.js` lexes the command as shell, and anything it cannot
+  destroy work in one step (`git reset --hard`, `checkout --`/`.` except
+  `--ours`/`--theirs`, `restore` without `--staged`, `clean -f`, force
+  push unless `TELLICO_ALLOW_FORCE_PUSH=1`, `commit --no-verify`,
+  `branch -D`, `stash drop|clear`, `rm -r` of `/`, home or the session
+  root, `pkill`/`killall` of every python or node, `docker system
+  prune`/`volume rm`), even when the user asked: its message says to give
+  the user the command instead, and core 14.3 and the devops skill say the
+  same, so the model never asks leave for something it cannot run. Its
+  "instead" text must agree with the prompts -- no stash, other resets or
+  rebase. `judge.js` lexes the command as shell, and anything it cannot
   read runs. `tellico-orientation` puts one `tellico.project` instruction
-  entry per session (branch, uncommitted files, progress file, nested
-  AGENTS.md, detected check commands, CI run lines; at most ~250 tokens) from
-  the prompt hook, which core.md section 3.2 relies on. `tellico-edit-check`
-  appends a syntax check's problems to an edit or write result (append to
-  `result.content`: `output` is shadowed whenever content has parts);
-  silent when clean or when the checker is missing, and TypeScript is
-  skipped. `tellico-markup-scrub` puts a zero-width space after the `<` of
-  tool-call tags in read/grep/shell/web results (llama.cpp #32853) and takes
-  it back out of edit and shell arguments, so a copied string still matches
-  the file. Each keeps its logic in a second module so `index.js` exports only
-  `{ id, setup }`; `TELLICO_GIT_GUARD=0`, `TELLICO_ORIENTATION=0` and
+  entry per session (branch, a *count* of uncommitted files -- core 14.1
+  still runs `git status --short` -- progress file, nested AGENTS.md,
+  detected check commands, CI run lines) from the prompt hook, which
+  core.md section 3.2 relies on. It names a progress file only when
+  AGENTS.md calls it one in so many words or its name says progress, plan,
+  status or handoff, because the core has the agent overwrite that file.
+  `tellico-edit-check` appends a syntax check's problems to an edit or
+  write result (append to `result.content`: `output` is shadowed whenever
+  content has parts); silent when clean or when the checker is missing, and
+  TypeScript is skipped. Its Python checkers run as `python3 -I`, since
+  `-c` otherwise imports a `yaml.py` from the project under edit.
+  `tellico-markup-scrub` puts a zero-width space after the `<` of
+  tool-call tags in read/grep/shell/web results and, from the context hook,
+  in the text of every outgoing message (a background command's output and
+  a worker's report arrive as `<background-result>` messages that
+  `execute.after` never sees; context-hook changes are not stored), and
+  takes it back out of edit and shell arguments, so a copied string still
+  matches the file (llama.cpp #32853). git-guard, orientation and
+  edit-check keep their logic in a second module so `index.js` exports
+  only `{ id, setup }`; markup-scrub is a single `index.js`.
+  `TELLICO_GIT_GUARD=0`, `TELLICO_ORIENTATION=0` and
   `TELLICO_EDIT_CHECK=0` turn the first three off; the scrubber has no
   switch.
 - `plugins/loop-guard` stops a reply that has fallen into a repetition loop.
@@ -559,8 +577,12 @@ all of them.
 - **Prompts: one shared core, role tails, skills.** The rationale, the
   evidence and how to measure a change are in `docs/prompt-architecture.md`;
   the rules are these. *Cache layout:* all six Tellico agents' `prompt` is
-  the byte-identical `{file:./prompts/core.md}` (a test enforces it), so
-  leads and workers share the server's prompt cache up to `<env>`. Nothing
+  the byte-identical `{file:./prompts/core.md}` (a test enforces it), and
+  `plugins/tellico-roles` rewrites OpenCode's `# Your Model` block (name
+  and provider differ between a lead's and a worker's provider) to the
+  model id alone from the context hook, so leads and workers share the
+  server's prompt cache up to the end of `<env>`. Without that rewrite the
+  prefix ends at the core. Nothing
   launch-specific goes in any prompt, role or skill -- no node numbers,
   hosts, levels, dates, modes or placeholders; per-launch facts travel in
   the runtime config or a plugin. Role differences go *after* `<env>`:

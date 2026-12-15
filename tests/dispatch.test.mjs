@@ -43,40 +43,27 @@ async function before(handlers, id, input, tool = "subagent", sessionID = "lead"
 async function after(handlers, id, tool = "subagent", sessionID = "lead") {
   await handlers["execute.after"]({ sessionID, id, tool });
 }
-async function system(handlers, sessionID = "lead", agent = "orchestrate-tellico-0") {
-  const request = { sessionID, agent, system: [] };
-  await handlers.context(request);
-  return request.system;
-}
 function records(path) {
   return readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line));
 }
 
-test("an orchestrate lead is told the truth about background dispatch, in one text part", async t => {
+// The dispatch guidance is the orchestrate role tail's alone; the plugin
+// adds nothing to any agent's system text.
+test("no agent's system text is changed; the orchestrate role carries the dispatch guidance", async t => {
   const { handlers } = await fixture(t);
-  for (const agent of ["orchestrate-tellico-0", "orchestrate-tellico-1"]) {
-    const parts = await system(handlers, "lead", agent);
-    assert.equal(parts.length, 1);
-    assert.equal(parts[0].type, "text");
-    const text = parts[0].text;
-    assert.match(text, /returns at once with a sessionID/);
-    assert.match(text, /acknowledgement, not a finished task/);
-    assert.match(text, /<background-result> message/);
-    assert.match(text, /Do not poll, sleep, or dispatch again/);
-    assert.match(text, /end your turn saying which reports you are waiting for/);
-    // No dispatch mode is left to choose on 2.5.0, and no background flag.
-    assert.doesNotMatch(text, /foreground|background: true|Dispatch mode/);
-  }
-});
-
-test("agents that cannot dispatch are sent no dispatch line", async t => {
-  const { handlers } = await fixture(t);
-  for (const agent of ["build-tellico-0", "build-tellico-1", "tellico-worker-0", "tellico-worker-1",
-    "build", "title", "orchestrate-tellico-2", "xorchestrate-tellico-0", undefined, 7]) {
+  for (const agent of ["orchestrate-tellico-0", "orchestrate-tellico-1", "build-tellico-0", "tellico-worker-1",
+    "build", "title", undefined, 7]) {
     const request = { sessionID: "s", agent, system: [] };
     await handlers.context(request);
     assert.deepEqual(request.system, [], String(agent));
   }
+  const role = readFileSync(new URL("../prompts/roles/orchestrate.md", import.meta.url), "utf8");
+  assert.match(role, /returns at once with a sessionID/);
+  assert.match(role, /acknowledgement, not a finished task/);
+  assert.match(role, /<background-result kind="subagent"/);
+  assert.match(role, /Do not sleep, poll/);
+  assert.match(role, /name what you are waiting for/);
+  assert.doesNotMatch(role, /foreground|background: true|Dispatch mode/);
 });
 
 test("opencode_worktree_remove is trimmed from every agent's tool list, and nothing else", async t => {
@@ -91,14 +78,6 @@ test("opencode_worktree_remove is trimmed from every agent's tool list, and noth
   await handlers.context({ sessionID: "s", agent: "build-tellico-0", system: [], tools: list });
   assert.equal(list.length, 1);
   await handlers.context({ sessionID: "s", tools: null });
-});
-
-test("the line is the same on every request, so the system text stays cacheable", async t => {
-  const { handlers } = await fixture(t);
-  const first = await system(handlers);
-  await before(handlers, "a", { agent: "tellico-worker-0" });
-  await before(handlers, "b", { agent: "tellico-worker-0" });
-  assert.deepEqual(await system(handlers), first);
 });
 
 test("dispatch returns are recorded as acknowledgements, never completions", async t => {

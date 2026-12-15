@@ -111,8 +111,9 @@ export function simpleCommands(command) {
 
 const PREFIXES = new Set(["sudo", "command", "exec", "time", "nice", "nohup", "doas"]);
 
-// Drops leading VAR=value assignments and wrappers such as sudo.
-function strip(words) {
+// Drops leading VAR=value assignments and wrappers such as sudo. Exported as
+// commandWords for plugins/secret-guard, which reads command lines the same way.
+export function strip(words) {
   let i = 0;
   while (i < words.length) {
     const w = words[i];
@@ -130,6 +131,8 @@ function strip(words) {
   }
   return words.slice(i);
 }
+
+export const commandWords = strip;
 
 const base = word => word.split("/").pop();
 
@@ -153,6 +156,11 @@ function gitSubcommand(args) {
   return { sub: args[i], rest: args.slice(i + 1) };
 }
 
+// The alternative for every command that would discard uncommitted work. It
+// must agree with the prompts: no stash, no other reset, nothing that also
+// takes changes that are not the agent's own.
+const KEEP_OTHERS = "inspect with git status and git diff; undo only your own edits, with the edit tool, and leave every other change alone";
+
 function block(what, instead) {
   return { what, instead };
 }
@@ -166,13 +174,16 @@ function checkGit(args) {
     case "reset":
       if (has(options, "--hard"))
         return block("git reset --hard discards every uncommitted change in the tree",
-          "inspect with git status and git diff; to move a branch and keep the changes use git reset --keep or --mixed, or git stash push to set them aside recoverably");
+          KEEP_OTHERS);
       return null;
     case "checkout": {
+      // --ours/--theirs take one side of a merge conflict for the named
+      // paths: conflict resolution, not a way to discard work.
+      if (has(options, "--ours", "--theirs")) return null;
       const pathspec = dashdash >= 0 && rest.length > dashdash + 1;
       if (pathspec || has(options, ".", "./", ":/", "*"))
         return block("git checkout with a pathspec overwrites uncommitted changes in those files",
-          "look at git diff first; to drop only your own edit, edit it back, or git stash push -- <path> to keep it recoverable");
+          KEEP_OTHERS);
       return null;
     }
     case "restore": {
@@ -180,7 +191,7 @@ function checkGit(args) {
       const worktree = has(options, "--worktree") || flags.has("W");
       if (!staged || worktree)
         return block("git restore of the working tree overwrites uncommitted changes",
-          "git restore --staged <path> only unstages; to drop only your own edit, edit it back, or git stash push -- <path> to keep it recoverable");
+          "git restore --staged <path> only unstages; " + KEEP_OTHERS);
       return null;
     }
     case "clean": {
@@ -198,7 +209,7 @@ function checkGit(args) {
         || options.some(a => /^\+\S/.test(a));
       if (force)
         return block("a force push rewrites the remote branch and can destroy other people's commits",
-          "push normally; if it is rejected, fetch and rebase or merge, or ask the user to force push themselves");
+          "push normally; if it is rejected, report that and ask the user");
       return null;
     }
     case "commit": {

@@ -32,6 +32,19 @@ const FORBIDDEN = [
   ["a thinking level", /\bxhigh\b|reasoning_effort|enable_thinking|\/think-(off|low|medium)/i],
 ];
 
+// AGENTS.md is read into every session working on this repository, and the
+// docs get read and quoted by agents, so the markup rule holds there too.
+test("AGENTS.md, README.md and docs carry no tool-call markup", () => {
+  const docs = [join(root, "AGENTS.md"), join(root, "README.md"),
+    ...files(join(root, "docs")).filter(path => path.endsWith(".md"))];
+  for (const path of docs) {
+    const text = readFileSync(path, "utf8");
+    for (const [name, pattern] of FORBIDDEN.slice(0, 3)) {
+      assert.doesNotMatch(text, pattern, `${relative(root, path)} contains ${name}`);
+    }
+  }
+});
+
 test("prompts and skills carry no tool-call markup, placeholders or launch-specific facts", () => {
   assert.ok(content.length >= 5);
   for (const path of content) {

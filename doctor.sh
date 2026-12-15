@@ -246,7 +246,10 @@ if [ -r "$config_dir/opencode.json" ]; then
     path_warning=true
   fi
 
-  if tellico_check_config "$config_dir/opencode.json" 2>/dev/null; then
+  # What tellico_check_config says goes into the FAIL line: it fails on
+  # missing providers, but also on a plugin, prompt or role tail that was
+  # named and never installed.
+  if config_problems=$(tellico_check_config "$config_dir/opencode.json" 2>&1 >/dev/null); then
     if [ -n "$(tellico_opencode_standalone_flag)" ]; then
       tellico_status_line config OK 'both providers present, --standalone'
     else
@@ -255,7 +258,12 @@ if [ -r "$config_dir/opencode.json" ]; then
       tellico_status_line config WARN 'both providers present, but no --standalone: the shared service ignores this config'
     fi
   else
-    tellico_status_line config FAIL 'providers missing from opencode.json'
+    config_problem=$(printf '%s\n' "$config_problems" | sed -n '1p')
+    config_problem_count=$(printf '%s\n' "$config_problems" | grep -c .)
+    if [ "$config_problem_count" -gt 1 ]; then
+      config_problem="$config_problem (and $((config_problem_count - 1)) more)"
+    fi
+    tellico_status_line config FAIL "${config_problem:-opencode.json or its plugins and prompts incomplete}"
     config_failed=true
   fi
 
@@ -290,10 +298,14 @@ fi
 if [ "$config_failed" = true ]; then
   cat <<EOF
 
-Next step: $config_dir/opencode.json does not declare both node providers.
-Reinstall it from a clean checkout:
+Next step: the installed configuration is incomplete:
 
-    ./install.sh
+$(printf '%s\n' "$config_problems" | sed 's/^/    /')
+
+Reinstall it from a clean checkout. --no-start leaves the tunnel and any live
+session alone; a running hermes-tellico session picks the change up at once:
+
+    ./install.sh --no-start
 
 EOF
   status=1

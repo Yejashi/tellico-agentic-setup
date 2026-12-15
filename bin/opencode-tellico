@@ -312,6 +312,12 @@ case $prompt_set in
     ;;
 esac
 
+# The full set's extended core sends the agent to the tellico-* skills by
+# name, and those live only in the isolated config directory.
+if [ "$prompt_set" = full ] && [ "$isolate" = 0 ]; then
+  echo "opencode-tellico: warning: --prompt-set full names this setup's tellico-* skills, which a session with TELLICO_ISOLATE=0 does not list" >&2
+fi
+
 case $websearch in
   tavily|exa|parallel|random|off) ;;
   *)

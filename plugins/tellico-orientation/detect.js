@@ -64,20 +64,33 @@ export function describeGit(porcelain) {
     if (match && match[2] && match[3]) branch += " (" + match[2] + ": " + match[3] + ")";
   }
   const changed = lines.length - 1;
-  const state = changed === 0 ? "clean tree" : changed + " uncommitted file" + (changed === 1 ? "" : "s");
+  // A count only, taken at session start: the agent still runs git status
+  // --short before its first edit to learn which files hold the user's work.
+  const state = changed === 0 ? "clean tree" : changed + " uncommitted file" + (changed === 1 ? "" : "s") + " (run git status --short for which)";
   return "git: branch " + branch + ", " + state;
 }
 
 // The repository's designated progress file: one AGENTS.md names, or
-// .agent/PLANS.md when it exists.
-function progressFile(dir) {
+// .agent/PLANS.md when it exists. The core prompt has the agent keep its plan
+// in this file and replace stale content, so naming the wrong one could have
+// it overwrite a spec: a path counts only on a line that calls it a progress
+// file in so many words, or when the file's own name says progress, plan,
+// status or handoff. "Build what IMPLEMENTATION.md describes; do not stop
+// after planning" names a spec, not a progress file.
+const PROGRESS_PHRASE_RE = /\b(progress (file|log|notes?)|resume index|plan file|status file|handoff|hand-off|record (your )?progress|track (your )?progress|progress (is )?(kept|tracked|recorded))\b/i;
+const PROGRESS_NAME_RE = /progress|plans?\b|status|handoff/i;
+
+export function progressFile(dir) {
   const agents = readSmall(join(dir, "AGENTS.md"));
   if (agents) {
     for (const line of agents.split("\n")) {
-      if (!/progress|plan|status|handoff/i.test(line)) continue;
+      const phrase = PROGRESS_PHRASE_RE.test(line);
+      if (!phrase && !/progress|plan|status|handoff/i.test(line)) continue;
       for (const match of line.matchAll(/[\x60"']?((?:\.?[\w-]+\/)*[\w.-]+\.(?:md|txt))[\x60"']?/g)) {
         const name = match[1];
-        if (/^(AGENTS|README|CLAUDE|CHANGELOG|CONTRIBUTING)\.md$/i.test(name.split("/").pop())) continue;
+        const file = name.split("/").pop();
+        if (/^(AGENTS|README|CLAUDE|CHANGELOG|CONTRIBUTING)\.md$/i.test(file)) continue;
+        if (!phrase && !PROGRESS_NAME_RE.test(file.replace(/\.(md|txt)$/i, ""))) continue;
         if (exists(dir, name)) return name + " (named in AGENTS.md)";
       }
     }
@@ -104,7 +117,7 @@ function nestedAgents(dir) {
   if (!found.length) return "";
   found.sort();
   const shown = found.slice(0, 3).join(", ") + (found.length > 3 ? ", ..." : "");
-  return "nested AGENTS.md: " + found.length + " (" + shown + "); read the one nearest a file before editing it";
+  return "nested AGENTS.md: " + found.length + " (" + shown + "); each arrives as a message when you first read a file under it";
 }
 
 function packageCommands(dir, add) {
@@ -143,7 +156,7 @@ function pythonCommands(dir, add) {
   const prefix = exists(dir, "uv.lock") ? "uv run " : exists(dir, "poetry.lock") ? "poetry run " : exists(dir, "pdm.lock") ? "pdm run " : "";
   const source = exists(dir, "pyproject.toml") ? "pyproject.toml" : "";
   if (/\[tool\.pytest|\bpytest\b/.test(pyproject) || /\[tool:pytest\]/.test(setupCfg) || exists(dir, "pytest.ini", "conftest.py")) {
-    add("test", prefix + "python -m pytest", exists(dir, "pytest.ini") ? "pytest.ini" : source || "conftest.py");
+    add("test", (prefix ? prefix + "python" : "python3") + " -m pytest", exists(dir, "pytest.ini") ? "pytest.ini" : source || "conftest.py");
   }
   if (exists(dir, "tox.ini")) add("test", "tox", "tox.ini");
   if (exists(dir, "noxfile.py")) add("test", "nox", "noxfile.py");

@@ -1,4 +1,4 @@
-// Dispatch guidance, one tool-list trim and optional metadata-only timing.
+// One tool-list trim and optional metadata-only timing.
 //
 // On OpenCode 2.5 subagents always run in the background: the subagent call
 // returns a sessionID at once and the worker's report arrives later as a
@@ -15,12 +15,10 @@ import { performance } from "node:perf_hooks";
 const DISPATCH_TOOLS = new Set(["task", "subagent"]);
 const WORKER_NODE_RE = /^tellico-worker-([01])$/;
 const MAX_TRACKED = 4096;
-// Only the delegating leads can dispatch, so only they are told how. The
-// line goes at the end of the system text and is the same on every request,
-// so it never disturbs the prompt cache; build-tellico and the workers,
-// which have no subagent tool, are not sent it at all.
-const DISPATCHING_AGENT_RE = /^orchestrate-tellico-[01]$/;
-const MODE_LINE = "Workers run in the background. A subagent call returns at once with a sessionID: an acknowledgement, not a finished task. Each worker's report arrives later as a <background-result> message that starts a new turn for you. Do not poll, sleep, or dispatch again to check on a worker. Meanwhile do independent work, or end your turn saying which reports you are waiting for. Give a final answer only once every required report has arrived. Idle workers are acceptable.";
+// The dispatch guidance itself is in prompts/roles/orchestrate.md, the
+// delegating lead's role tail ("How dispatch works here"). This plugin used
+// to push the same lines onto every request as well; one copy is enough.
+
 // Code Mode tools are denied by permission in config/opencode.json, but
 // opencode_worktree_remove is gated by the "edit" permission rather than its
 // own name, so no rule can hide it without denying edits (measured on
@@ -93,10 +91,7 @@ function createTracker() {
     } catch { /* As above. */ }
   }
 
-  function context(agent) {
-    return typeof agent === "string" && DISPATCHING_AGENT_RE.test(agent) ? [MODE_LINE] : [];
-  }
-  return { before, after, context };
+  return { before, after };
 }
 
 async function setup(context) {
@@ -114,12 +109,8 @@ async function setup(context) {
         if (tools && typeof tools === "object" && !Array.isArray(tools)) {
           for (const name of TRIMMED_TOOLS) delete tools[name];
         }
-        if (!Array.isArray(request?.system)) return;
-        for (const text of tracker.context(request.agent)) {
-          request.system.push({ type: "text", text });
-        }
       } catch {
-        // Guidance and trimming are optional; a request must still go out.
+        // Trimming is optional; a request must still go out.
       }
     }),
   ];

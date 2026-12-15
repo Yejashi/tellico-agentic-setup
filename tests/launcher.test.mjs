@@ -764,6 +764,11 @@ test("TELLICO_ISOLATE=0 leaves OpenCode on the user's own config", t => {
   }
   assert.ok(!existsSync(join(f.installed, "opencode-home")));
   assert.equal(f.run(["0"], { TELLICO_ISOLATE: "maybe" }).status, 2);
+  // The full prompt set names skills only an isolated session has.
+  const full = f.run(["0", "--prompt-set", "full"], { TELLICO_ISOLATE: "0" });
+  assert.equal(full.status, 0, full.stderr);
+  assert.match(full.stderr, /--prompt-set full names this setup's tellico-\* skills/);
+  assert.doesNotMatch(f.run(["0", "--prompt-set", "full"]).stderr, /tellico-\* skills/);
 });
 
 test("a directory that cannot be made is reported, and the session still starts", t => {

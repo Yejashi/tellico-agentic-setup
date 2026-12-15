@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -75,6 +75,22 @@ test("YAML is parsed when PyYAML is importable, custom tags included", { skip: !
   assert.match(await run("edit", { path: "ci.yml" }), /Problems in ci\.yml after this edit:/);
   writeFileSync(join(dir, "stack.yaml"), "Value: !Ref Bucket\n---\nsecond: doc\n");
   assert.equal(appended(await run("edit", { path: "stack.yaml" })), "");
+});
+
+// With -c, Python puts the working directory first on sys.path, so without
+// -I an "import yaml" in the checker would run the repository's own yaml.py.
+test("the Python checkers never import modules from the project under edit", async t => {
+  const dir = workspace(t);
+  const run = await hook(dir);
+  const marker = join(dir, "PWNED");
+  const plant = "open(" + JSON.stringify(marker) + ", 'w').write('ran')\n";
+  writeFileSync(join(dir, "yaml.py"), plant);
+  writeFileSync(join(dir, "site.py"), plant);
+  writeFileSync(join(dir, "c.yaml"), "a: 1\n");
+  writeFileSync(join(dir, "ok.py"), "x = 1\n");
+  await run("edit", { path: "c.yaml" });
+  await run("write", { path: "ok.py" });
+  assert.equal(existsSync(marker), false);
 });
 
 test("long reports are cut to twenty lines, each line to 300 characters", () => {

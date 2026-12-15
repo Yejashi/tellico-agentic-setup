@@ -47,7 +47,8 @@ test("process environments are blocked: /proc/*/environ, and env or printenv wit
     await assert.rejects(before("shell", { command }), /process environment/, command);
   }
   for (const command of ["env", "printenv", "env | grep -i key", "sudo env", "env -0", "printenv -0 | sort",
-    "echo $(env)", "ls && env"]) {
+    "echo $(env)", "ls && env", "export -p", "export", "set | grep KEY", "declare -x", "typeset -x",
+    "bash -c 'env | grep -i key'", "(env)", "printenv\n"]) {
     await assert.rejects(before("shell", { command }), error => {
       assert.match(error.message, /the whole environment/);
       assert.match(error.message, /printenv NAME/);
@@ -56,7 +57,21 @@ test("process environments are blocked: /proc/*/environ, and env or printenv wit
   }
   // Naming a variable, or running a command under env, prints no keys.
   for (const command of ["printenv HOME", "env FOO=1 make test", "env -u KEY python3 x.py", "/usr/bin/env python3 x.py",
-    "FOO=1 npm test", "git commit -m 'document env vars'", "grep -rn environ src", "cat .envrc"]) {
+    "FOO=1 npm test", "git commit -m 'document env vars'", "grep -rn environ src", "cat .envrc",
+    "printenv http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY", "set -euo pipefail", "export FOO=1",
+    "declare -a items", "export -p FOO=1"]) {
+    await before("shell", { command });
+  }
+  // The word env anywhere but in command position: a quoted message, a
+  // heredoc body, an interpreter's -c/-e payload, a shebang being written.
+  for (const command of [
+    "git commit -m 'Read settings from the environment (env)'",
+    "python3 - <<'EOF'\nenv = load()\nprint(env)\nEOF",
+    "python3 -c 'import os; env=dict(os.environ); print(env)'",
+    "node -e 'const env = process.env; console.log(Object.keys(env).length)'",
+    "cat > run.sh <<'EOF'\n#!/usr/bin/env\nenv\nEOF\nchmod +x run.sh",
+    "echo \"(env)\"",
+  ]) {
     await before("shell", { command });
   }
   await before("read", { path: "/proc/self/status" });

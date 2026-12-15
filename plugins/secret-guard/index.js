@@ -18,8 +18,8 @@
 // and whether this hook sees arguments before or after it is unverified, so
 // dropping them could open a hole while keeping them costs nothing.
 //
-// It also blocks dumping environments -- /proc/<pid>/environ, and env or
-// printenv with no argument -- because every Tellico launcher exports keys
+// It also blocks dumping environments -- /proc/<pid>/environ, and env,
+// printenv, export -p or a bare set -- because every Tellico launcher exports keys
 // into the environment the agent's shell inherits, so "env | grep -i key" is
 // the one-step way to find a credential without naming a file.
 //
@@ -99,30 +99,50 @@ function resolvesToFile(word) {
 // env and printenv with nothing to run and no variable named print every
 // variable, keys and tokens included -- "env | grep -i key" is the usual way
 // an agent goes looking for a credential. "printenv HOME", "env FOO=1 make"
-// and "env -u KEY cmd" name or run something and stay allowed.
-const ENV_VALUE_OPTIONS = new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]);
-const WRAPPERS = new Set(["sudo", "command", "exec", "nice", "nohup", "time", "doas"]);
+// and "env -u KEY cmd" name or run something and stay allowed. So do set,
+// export and declare when they name or assign something; bare, or as
+// "export -p" / "declare -x", they list the environment too.
+//
+// The command line is read with git-guard's POSIX shell reader (judge.js:
+// quotes, operators, $( ), heredoc bodies skipped), and only words in command
+// position count: "git commit -m '... (env)'", a heredoc line "env = load()",
+// "python3 -c 'env = os.environ'" and "#!/usr/bin/env" never do. The reader
+// is loaded in setup; when it cannot be, this check is skipped rather than
+// guessed at.
+const ENV_VALUE_OPTIONS = new Set(["-u", "--unset", "-C", "--chdir"]);
+const SHELLS = new Set(["sh", "bash", "dash", "zsh", "ksh"]);
+let shellReader = null;
 
-function dumpsEnvironment(command) {
-  for (const segment of command.split(/[;&|\n()\x60]|\$\(/)) {
-    const words = segment.split(/\s+/).filter(Boolean).map(w => w.replace(/^['"]+|['"]+$/g, ""));
-    let i = 0;
-    while (i < words.length && (WRAPPERS.has(words[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]))) i++;
-    const name = (words[i] || "").split("/").pop();
-    const args = words.slice(i + 1);
-    if (name === "printenv") {
-      if (!args.some(a => !a.startsWith("-"))) return true;
-    } else if (name === "env") {
-      let rest = false;
-      for (let k = 0; k < args.length; k++) {
-        const a = args[k];
-        if (ENV_VALUE_OPTIONS.has(a)) { if (a === "-S" || a === "--split-string") { rest = true; break; } k++; continue; }
-        if (a.startsWith("-")) continue;
-        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a)) continue;
-        rest = true;
-        break;
-      }
-      if (!rest) return true;
+function envDumps(name, args) {
+  if (name === "printenv") return !args.some(a => !a.startsWith("-"));
+  if (name === "env") {
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k];
+      if (a === "-S" || a === "--split-string" || a.startsWith("--split-string=")) return false;
+      if (ENV_VALUE_OPTIONS.has(a)) { k++; continue; }
+      if (a.startsWith("-")) continue;
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a)) continue;
+      return false; // runs a command
+    }
+    return true;
+  }
+  if (name === "export") return args.every(a => a === "-p");
+  if (name === "set") return args.length === 0;
+  if (name === "declare" || name === "typeset") return args.every(a => a.startsWith("-"));
+  return false;
+}
+
+function dumpsEnvironment(command, depth = 0) {
+  if (!shellReader || typeof command !== "string" || !command) return false;
+  for (const raw of shellReader.simpleCommands(command)) {
+    const words = shellReader.commandWords(raw);
+    if (!words.length) continue;
+    const name = words[0].split("/").pop();
+    const args = words.slice(1);
+    if (envDumps(name, args)) return true;
+    if (SHELLS.has(name) && depth < 2) {
+      const at = args.indexOf("-c");
+      if (at >= 0 && dumpsEnvironment(args[at + 1], depth + 1)) return true;
     }
   }
   return false;
@@ -138,7 +158,11 @@ function commandSecretKind(command) {
   for (const word of command.split(/[\s'"(),;|&><]+/)) {
     if (PROC_ENVIRON_RE.test(word)) return "a process environment";
   }
-  if (dumpsEnvironment(command)) return "the whole environment";
+  try {
+    if (dumpsEnvironment(command)) return "the whole environment";
+  } catch {
+    // A command line the reader cannot follow is not judged for this.
+  }
   if (!READ_UTIL_RE.test(command) && !PY_OPEN_RE.test(command)) return null;
 
   for (const word of command.split(/[\s'"(),;|&><]+/)) {
@@ -186,6 +210,12 @@ function guard(tool, args) {
 // Hooks are registered on the context, and the event carries the tool name
 // and its (mutable) input together.
 async function setup(context) {
+  try {
+    shellReader = await import(new URL("../tellico-git-guard/judge.js", import.meta.url).href);
+    if (typeof shellReader.simpleCommands !== "function" || typeof shellReader.commandWords !== "function") shellReader = null;
+  } catch {
+    shellReader = null;
+  }
   const registration = await context.tool.hook("execute.before", (event) => {
     guard((event && event.tool) || "", event && event.input);
   });

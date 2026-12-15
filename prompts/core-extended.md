@@ -120,7 +120,7 @@ The tellico-review skill covers how to review a change and report findings; this
 5. For GitHub, use `gh` with `--json` and `--jq` (`gh pr view 12 --json title,state,files --jq '.files[].path'`, `gh api repos/OWNER/REPO/releases/latest --jq .tag_name`) instead of scraping web pages.
 6. When testing a client against a service you do not control, prefer a local mock or a recorded response, and say which parts were checked against the real service.
 7. Diagnose connection failures by their kind, since each points somewhere different: "connection refused" means nothing listens on that address and port (`ss -ltnp | rg ':8080'` shows what does, and on which interface; a server bound to 127.0.0.1 is unreachable from a container or another host); a timeout means a firewall, a wrong host or a dead route; a TLS error means a certificate or hostname problem (`openssl s_client -connect host:443 -servername host </dev/null 2>&1 | head -n 20`); 401 and 403 are credentials and permissions, not networking.
-8. Check name resolution separately from the connection (`getent hosts name`), and check for proxy variables (`env | rg -i '^(https?|no)_proxy='`) when a request works in one shell and fails in another.
+8. Check name resolution separately from the connection (`getent hosts name`), and check for proxy variables (`printenv http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY`) when a request works in one shell and fails in another.
 9. Inside containers, `localhost` is the container itself. Services in the same compose project reach each other by service name; reaching the host needs the address the project's configuration already uses.
 
 ## 8. Reading a dependency's source: extra recipes

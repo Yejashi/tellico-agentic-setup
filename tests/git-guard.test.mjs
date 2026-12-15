@@ -29,10 +29,18 @@ const blocked = (command, cwd = ROOT) => judge(command, { cwd, root: ROOT }) !==
 
 test("commands that destroy uncommitted work are refused, with the safe alternative", async t => {
   withEnv(t, "TELLICO_GIT_GUARD", undefined);
+  withEnv(t, "TELLICO_ALLOW_FORCE_PUSH", undefined);
   const run = await hook(t);
   await assert.rejects(run("shell", { command: "git reset --hard HEAD~1" }), error => {
     assert.match(error.message, /^\[git-guard\] blocked: git reset --hard/);
-    assert.match(error.message, /Instead: .*git stash/);
+    assert.match(error.message, /Instead: inspect with git status and git diff; undo only your own edits/);
+    // The alternative must not be one the prompts forbid.
+    assert.doesNotMatch(error.message, /stash|--keep|--mixed|rebase/);
+    return true;
+  });
+  await assert.rejects(run("shell", { command: "git push --force" }), error => {
+    assert.match(error.message, /Instead: push normally; if it is rejected, report that and ask the user/);
+    assert.doesNotMatch(error.message, /rebase|merge/);
     return true;
   });
   // The older tool name is covered too.
@@ -100,6 +108,7 @@ test("ordinary git and shell commands run", async t => {
     "git status --short", "git diff", "git log --oneline -10", "git checkout main", "git checkout -b fix",
     "git switch -c fix", "git restore --staged a.py", "git reset --soft HEAD~1", "git reset", "git clean -n",
     "git commit -am 'reset --hard was wrong'", "git commit -m -nothing", "git stash", "git stash pop",
+    "git checkout --ours -- x.py", "git checkout --theirs x.py", "git checkout --theirs -- a.py b.py",
     "git branch -d merged", "git push", "git add -A && git commit -m x",
   ]) await run("shell", { command });
   await run("read", { path: "a.txt" });

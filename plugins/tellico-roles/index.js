@@ -20,6 +20,20 @@
 // -- which is how "build", OpenCode's own agent, qualifies when t3code's
 // server redefines it as build-tellico (TELLICO_T3CODE).
 //
+// The same plugin makes the identity block shared. OpenCode puts a "# Your
+// Model" part (display name, provider ID, model ID) right after the agent
+// prompt, and a lead's and a worker's differ in name and provider
+// ("Tellico 0" / "tellico-0" against "Tellico 0 worker" / "tellico-0-worker"),
+// so without a change the two requests diverge right after the core and the
+// skills list, AGENTS.md, date and <env> behind it are not shared. The
+// context hook replaces that part with "# Your Model\n- Model ID: <id>" for
+// the Tellico agents, which is the same on every provider serving the model.
+// Measured on 2.5.0 with a lead and a worker on different providers: the
+// shared prefix then runs to the end of <env>, where the role tails begin
+// (5,104 of about 5,390 characters in the probe). Changes made in the context hook reach
+// the wire and are never stored, and this one is deterministic, so the
+// system text stays byte-stable across a session's requests.
+//
 // Never throws: a missing or unreadable role file, or an unreadable config,
 // skips that role and the agent runs on the core prompt alone.
 
@@ -99,20 +113,48 @@ function assign(editor) {
   }
 }
 
-async function setup(context) {
-  let registration;
+const IDENTITY = "# Your Model\n";
+
+function shareIdentity(request) {
+  if (!request || !Array.isArray(request.system)) return;
+  const agent = request.agent;
+  if (typeof agent !== "string" || !(agent in ROLES || (agent === "build" && t3code()))) return;
+  const id = request.model && typeof request.model.id === "string" ? request.model.id : "";
+  if (!id) return;
+  const index = request.system.findIndex(part => part && typeof part.text === "string" && part.text.startsWith(IDENTITY));
+  if (index < 0) return;
+  request.system[index] = { ...request.system[index], type: "text", text: IDENTITY + "- Model ID: " + id };
+}
+
+function release(registration) {
   try {
-    registration = await context.agent.transform((editor) => assign(editor));
+    if (typeof registration === "function") registration();
+    else if (registration && typeof registration.dispose === "function") registration.dispose();
   } catch {
-    return () => {};
+    // Nothing to undo.
+  }
+}
+
+async function setup(context) {
+  const registrations = [];
+  try {
+    registrations.push(await context.agent.transform((editor) => assign(editor)));
+  } catch {
+    // No role tails; the agents run on the core prompt alone.
+  }
+  try {
+    registrations.push(await context.session.hook("context", (request) => {
+      try {
+        shareIdentity(request);
+      } catch {
+        // The request goes out with OpenCode's own identity block.
+      }
+    }));
+  } catch {
+    // No identity rewrite; leads and workers share less of the prefix.
   }
   return () => {
-    try {
-      if (typeof registration === "function") registration();
-      else if (registration && typeof registration.dispose === "function") registration.dispose();
-    } catch {
-      // Nothing to undo.
-    }
+    for (const registration of registrations) release(registration);
   };
 }
 

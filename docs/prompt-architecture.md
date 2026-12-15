@@ -18,7 +18,9 @@ Every request an agent sends has one system message, in this order:
    and arguments, truncation notices, what `<system-update>` and
    `<background-result>` messages mean). Under the full prompt set
    `prompts/core-extended.md` follows it.
-2. **OpenCode's own sections**: the model identity line, the skills list
+2. **OpenCode's own sections**: the model identity block (which
+   `plugins/tellico-roles` cuts to `# Your Model` and the model id, see
+   below), the skills list
    (name and description of each skill), `AGENTS.md` and other
    instructions, the date and `<env>`.
 3. **Session instruction entries** from plugins, each as
@@ -58,6 +60,14 @@ read. Hence:
   One such value would fork the prefix between launches, or between a lead
   and its workers. Per-launch facts travel in the launcher's runtime config or
   in a plugin. The test above rejects the common forms.
+- **OpenCode's identity block is made the same for every provider.** It
+  names the provider ("Tellico 0", `tellico-0` for a lead; "Tellico 0
+  worker", `tellico-0-worker` for a worker), so a lead's and a worker's
+  system messages would diverge right after the core and share nothing of
+  the skills list, AGENTS.md, date and `<env>` behind it. `tellico-roles`'
+  context hook replaces it with `# Your Model` and `- Model ID: <id>` for
+  the Tellico agents; context-hook changes reach the wire, are never stored,
+  and this one is deterministic, so the system text stays byte-stable.
 - **What differs per role comes after `<env>`**, as agent instructions set
   by `plugins/tellico-roles` through `context.agent.transform`. A second
   `{file:}` in a role's `prompt` would put the difference before OpenCode's
@@ -146,24 +156,27 @@ These map onto the core's rules: look things up rather than recall them,
 compute rather than deliberate, turn a spec into a checklist and check it
 mechanically, keep the tree importable, reproduce a bug first, verify with
 the project's own commands, report faithfully, and re-plan after three
-failed attempts. The mechanical failures went to plugins instead, where they
-cost no prompt tokens: `tellico-edit-check` (syntax errors at the edit),
-`tellico-git-guard` (destructive commands), `tellico-orientation` (the
-project's own check commands), `secret-guard` (`/proc/*/environ`).
+failed attempts. The mechanical failures went to plugins instead, which cost no prompt
+tokens until a tool runs -- `tellico-edit-check` (syntax errors at the
+edit), `tellico-git-guard` (destructive commands), `secret-guard`
+(`/proc/*/environ`) -- except `tellico-orientation` (the project's own
+check commands), which adds one entry of up to about 1,100 characters
+(~250 tokens) per session, after `<env>`.
 
 ## Plugins and their switches
 
 | Plugin | What it does | Off switch |
 |---|---|---|
-| `tellico-roles` | Role tails after `<env>` | none; without it an agent runs on the core alone |
-| `tellico-orientation` | One `tellico.project` entry per session: branch, dirty files, progress file, detected check commands | `TELLICO_ORIENTATION=0` |
+| `tellico-roles` | Role tails after `<env>`; the identity block cut to the model id | none; without it an agent runs on the core alone |
+| `tellico-orientation` | One `tellico.project` entry per session: branch, count of uncommitted files, progress file, detected check commands | `TELLICO_ORIENTATION=0` |
 | `tellico-edit-check` | Appends syntax problems to edit and write results | `TELLICO_EDIT_CHECK=0` |
 | `tellico-git-guard` | Blocks commands that destroy work in one step | `TELLICO_GIT_GUARD=0`; `TELLICO_ALLOW_FORCE_PUSH=1` for force pushes |
-| `tellico-markup-scrub` | Defuses tool-call tags in tool results | none |
-| `secret-guard` | Blocks reads of keys, `client.env`, SSH keys, `/proc/*/environ` | none |
+| `tellico-markup-scrub` | Defuses tool-call tags in tool results and in every outgoing message | none |
+| `secret-guard` | Blocks reads of keys, `client.env`, SSH keys, `/proc/*/environ`, and whole-environment dumps | none |
 | `loop-guard` | Stops repetition loops, nudges stalled leads | `TELLICO_LOOP_GUARD=0` |
 | `disk-guard` | Refuses writes on a full disk | none (`TELLICO_DISK_MIN_FREE` raises the floor, for tests) |
-| `dispatch-balance` | Background-dispatch guidance for orchestrate leads; optional trace | none; `TELLICO_AGENT_TRACE` turns the trace on |
+| `dispatch-balance` | Drops `opencode_worktree_remove` from the tool list; optional trace | none; `TELLICO_AGENT_TRACE` turns the trace on |
+| `remote-control` | Publishes the sessions this process runs to the phone relay, and takes a prompt or an interrupt back | off unless `TELLICO_REMOTE_CONTROL=1` (`--remote-control`, or `install.sh --remote-control` for every launch); `--no-remote-control` for one launch |
 
 ## Measuring a change
 
@@ -199,7 +212,8 @@ it is about thirty lines of Python on `http.server`:
    on the quiet model), `messages[0].content` is the system message and
    `tools` the schemas. Compare two captures byte for byte to check the
    cache-layout rule: a lead's and a worker's system messages should agree up
-   to `<env>`.
+   to the end of `<env>` (only up to the core if the identity rewrite is
+   missing).
 
 `opencode debug agents` and `opencode debug config`, run in the same
 environment, show the resolved agents and config without a model.

@@ -143,8 +143,18 @@ const PY_COMPILE = [
   "    print('%s: %s' % (p, e))",
   "    sys.exit(1)",
 ].join("\n");
+// Run isolated (-I): with -c, Python otherwise puts the working directory
+// first on sys.path, so "import yaml" would run a yaml.py or yaml/ from the
+// repository being edited, with this process's environment and keys. -I also
+// drops the user's site-packages, where PyYAML is often installed, so that
+// directory is appended back -- after the standard library, and never the
+// project's.
 const YAML_PARSE = [
-  "import sys",
+  "import sys, site",
+  "try:",
+  "    sys.path.append(site.getusersitepackages())",
+  "except Exception:",
+  "    pass",
   "try:",
   "    import yaml",
   "except Exception:",
@@ -163,7 +173,7 @@ async function problemsFor(kind, path, cwd) {
     case "python": {
       // compile() rather than py_compile: the same parse, no __pycache__ left
       // in the user's tree.
-      const compiled = await run("python3", ["-c", PY_COMPILE, path], cwd);
+      const compiled = await run("python3", ["-I", "-c", PY_COMPILE, path], cwd);
       if (compiled && compiled.code === 1) return compiled.out;
       if (compiled && compiled.code !== 0) return "";
       if (!compiled || !onPath("ruff")) return "";
@@ -186,7 +196,7 @@ async function problemsFor(kind, path, cwd) {
       return checked && checked.code !== 0 ? checked.out : "";
     }
     case "yaml": {
-      const parsed = await run("python3", ["-c", YAML_PARSE, path], cwd);
+      const parsed = await run("python3", ["-I", "-c", YAML_PARSE, path], cwd);
       return parsed && parsed.code === 1 ? parsed.out : "";
     }
     default:

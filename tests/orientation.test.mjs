@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import plugin from "../plugins/tellico-orientation/index.js";
-import { describeGit, detect, detectCommands, workflowRuns } from "../plugins/tellico-orientation/detect.js";
+import { describeGit, detect, detectCommands, progressFile, workflowRuns } from "../plugins/tellico-orientation/detect.js";
 
 const hasGit = spawnSync("git", ["--version"]).status === 0;
 let sessions = 0;
@@ -71,12 +71,30 @@ test("a session gets one entry: branch, uncommitted files, progress file, nested
   const { key, value } = puts[0];
   assert.equal(key, "tellico.project");
   assert.match(value, /verify before relying on it/);
-  assert.match(value, /^- git: branch main, 2 uncommitted files$/m);
+  assert.match(value, /^- git: branch main, 2 uncommitted files \(run git status --short for which\)$/m);
   assert.match(value, /^- progress file: docs\/STATUS\.md \(named in AGENTS\.md\)$/m);
-  assert.match(value, /^- nested AGENTS\.md: 1 \(packages\/core\/AGENTS\.md\)/m);
+  assert.match(value, /^- nested AGENTS\.md: 1 \(packages\/core\/AGENTS\.md\); each arrives as a message when you first read a file under it$/m);
   assert.match(value, /^- test: \x60pnpm test\x60 \(package\.json, pnpm\)$/m);
   assert.match(value, /CI runs: \x60pnpm test --reporter=dot\x60; \x60pnpm lint\x60/);
   assert.ok(value.length <= 1100);
+});
+
+// The core prompt has the agent keep its plan in the progress file and
+// replace stale content, so a spec must never be reported as one.
+test("a progress file is reported only when AGENTS.md calls it one, or its name says so", t => {
+  const dir = workspace(t);
+  const run = agents => { put(dir, "AGENTS.md", agents); return progressFile(dir); };
+  put(dir, "IMPLEMENTATION.md", "# Spec\n");
+  put(dir, "docs/STATUS.md", "# Status\n");
+  put(dir, "NOTES.md", "x\n");
+  assert.equal(run("Build the application described in \x60IMPLEMENTATION.md\x60; do not stop after planning.\n"), "");
+  assert.equal(run("See IMPLEMENTATION.md for the plan.\n"), "");
+  assert.equal(run("Keep \x60docs/STATUS.md\x60 current.\n"), "docs/STATUS.md (named in AGENTS.md)");
+  assert.equal(run("Update docs/STATUS.md with your status before you stop.\n"), "docs/STATUS.md (named in AGENTS.md)");
+  assert.equal(run("The progress file is NOTES.md.\n"), "NOTES.md (named in AGENTS.md)");
+  assert.equal(run("Write a handoff in NOTES.md at the end.\n"), "NOTES.md (named in AGENTS.md)");
+  put(dir, ".agent/PLANS.md", "x\n");
+  assert.equal(run("Build what IMPLEMENTATION.md describes; plan carefully.\n"), ".agent/PLANS.md");
 });
 
 test("package scripts are run with the package manager the lockfile implies", t => {
@@ -104,6 +122,11 @@ test("Python, Make, just, Cargo, Go and CMake projects", t => {
   put(py, "pyproject.toml", "[project]\nname='x'\n[tool.pytest.ini_options]\n[tool.ruff]\n[tool.mypy]\n");
   put(py, "uv.lock", "");
   put(py, "tox.ini", "[tox]\n");
+  rmSync(join(py, "uv.lock"));
+  assert.deepEqual(detectCommands(py).slice(0, 1), [
+    "test: \x60python3 -m pytest\x60 (pyproject.toml); \x60tox\x60 (tox.ini)",
+  ]);
+  put(py, "uv.lock", "");
   assert.deepEqual(detectCommands(py), [
     "test: \x60uv run python -m pytest\x60 (pyproject.toml); \x60tox\x60 (tox.ini)",
     "lint: \x60uv run ruff check .\x60 (pyproject.toml)",
@@ -134,9 +157,9 @@ test("workflow run lines skip setup steps and keep the first few", t => {
 });
 
 test("git status is summarised from the porcelain header", () => {
-  assert.equal(describeGit("## main...origin/main [ahead 2]\n M a\n?? b\n"), "git: branch main (origin/main: ahead 2), 2 uncommitted files");
+  assert.equal(describeGit("## main...origin/main [ahead 2]\n M a\n?? b\n"), "git: branch main (origin/main: ahead 2), 2 uncommitted files (run git status --short for which)");
   assert.equal(describeGit("## feature\n"), "git: branch feature, clean tree");
-  assert.equal(describeGit("## No commits yet on main\n?? x\n"), "git: branch main (no commits yet), 1 uncommitted file");
+  assert.equal(describeGit("## No commits yet on main\n?? x\n"), "git: branch main (no commits yet), 1 uncommitted file (run git status --short for which)");
   assert.equal(describeGit("## HEAD (no branch)\n"), "git: branch detached HEAD, clean tree");
   assert.equal(describeGit(""), "");
 });

@@ -1161,6 +1161,15 @@ EOF
       tellico_drifted="$tellico_drifted $tellico_drift_name"
     fi
   done
+  # And the other way round: a tellico-* skill this checkout no longer ships
+  # is still offered to every isolated session until install.sh prunes it.
+  for tellico_drift_skill in "$tellico_drift_config"/opencode-home/skills/tellico-*; do
+    [ -d "$tellico_drift_skill" ] || continue
+    tellico_drift_name=skills/${tellico_drift_skill##*/}
+    if [ ! -f "$tellico_drift_repo/$tellico_drift_name/SKILL.md" ]; then
+      tellico_drifted="$tellico_drifted $tellico_drift_name (no longer shipped)"
+    fi
+  done
 
   # Installed under a different path from the checkout's config/, so it is
   # not in TELLICO_INSTALLED_COPIES; copied verbatim, so a plain compare.

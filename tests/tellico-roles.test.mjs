@@ -119,6 +119,38 @@ test("an unreadable config and an editor without get() update nothing, and nothi
   assert.deepEqual(Object.keys((await transform(plugin)).updated), ["build"]);
 });
 
+// A lead and a worker are served by different providers, so OpenCode's
+// identity block differs between them; the rewrite makes it the same.
+test("the identity block becomes the model id alone, for Tellico agents only", async t => {
+  env(t, { TELLICO_T3CODE: undefined, OPENCODE_CONFIG: undefined });
+  const { plugin } = await installed(t);
+  let context;
+  await plugin.setup({ agent: { transform: async () => () => {} }, session: { hook: async (name, fn) => { assert.equal(name, "context"); context = fn; return { dispose() {} }; } } });
+  const request = (agent, name, provider) => ({
+    agent, model: { id: "qwen3.8-27b-gsq-iq3s", providerID: provider },
+    system: [{ type: "text", text: "CORE" }, { type: "text", text: "# Your Model\n- Name: " + name + "\n- Provider ID: " + provider + "\n- Model ID: qwen3.8-27b-gsq-iq3s" }, { type: "text", text: "REST" }],
+  });
+  const lead = request("orchestrate-tellico-0", "Tellico 0", "tellico-0");
+  const worker = request("tellico-worker-0", "Tellico 0 worker", "tellico-0-worker");
+  context(lead);
+  context(worker);
+  assert.deepEqual(lead.system, worker.system);
+  assert.equal(lead.system[1].text, "# Your Model\n- Model ID: qwen3.8-27b-gsq-iq3s");
+  assert.equal(lead.system[2].text, "REST");
+  const other = request("general", "Other", "elsewhere");
+  const before = JSON.stringify(other);
+  context(other);
+  assert.equal(JSON.stringify(other), before);
+  const t3 = request("build", "Tellico 1", "tellico-1");
+  context(t3);
+  assert.match(t3.system[1].text, /Provider ID/);
+  process.env.TELLICO_T3CODE = "1";
+  context(t3);
+  assert.equal(t3.system[1].text, "# Your Model\n- Model ID: qwen3.8-27b-gsq-iq3s");
+  context({ agent: "tellico-worker-1" });
+  context(null);
+});
+
 test("a failing transform registration does not throw, and dispose undoes the registration", async t => {
   env(t, { TELLICO_T3CODE: undefined, OPENCODE_CONFIG: undefined });
   const { plugin } = await installed(t);

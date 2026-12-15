@@ -48,7 +48,7 @@ async function setup(context) {
     if (found) {
       throw new Error(
         "[git-guard] blocked: " + found.what + ". Instead: " + found.instead + ". " +
-          "If the user explicitly asked for exactly this, say it is blocked here and ask them to run it themselves.",
+          "This harness blocks it even when the user asked for it: if they did, tell them it is blocked here and give them the exact command to run themselves.",
       );
     }
   });

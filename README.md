@@ -420,7 +420,10 @@ There is one Tellico OpenCode setup, installed once under
 `~/.config/tellico-qwen`, and every way into OpenCode uses it: the TUI,
 `opencode-tellico run`, and `opencode-tellico serve`, which is what the
 VS Code extension, t3code and the phone-facing remote server start. The
-same agents, prompts, skills, plugins and Magic Context apply in each.
+same agents, prompts, plugins and Magic Context apply in each, and so do
+the `tellico-*` skills as long as the session is isolated (the default):
+with `TELLICO_ISOLATE=0` OpenCode reads your own configuration instead and
+does not list them, and `--prompt-set full`, which names them, warns.
 Harnesses that are not OpenCode reach the same two models through the
 gateway's OpenAI-compatible endpoint, or through their own launchers below.
 
@@ -622,18 +625,21 @@ behind and the agent knows to free space or stop.
 
 ### Guard rails and feedback at the edit
 
-Four more plugins act only when a tool runs, so they cost no prompt tokens.
+Four more plugins act when a tool runs or a session starts. Three cost no
+prompt tokens until then; `tellico-orientation` adds one short entry of up
+to about 1,100 characters (~250 tokens) per session.
 `tellico-git-guard` refuses the shell commands that destroy work in one step
 -- `git reset --hard`, `git checkout .`, `git clean -fdx`, force pushes,
 `rm -rf` of the repository or home directory, `pkill -f python` and the
-like -- and says what to do instead (`TELLICO_GIT_GUARD=0` turns it off,
+like -- even when you asked for one; the agent gives you the command to run
+yourself instead (`TELLICO_GIT_GUARD=0` turns the guard off,
 `TELLICO_ALLOW_FORCE_PUSH=1` allows force pushes). `tellico-edit-check` runs
 a quick syntax check (Python, JavaScript, JSON, shell, YAML) after every edit
 and shows the agent any problem at once (`TELLICO_EDIT_CHECK=0` turns it
 off). `tellico-orientation` hands each session a short note with the branch,
-uncommitted files and the project's detected test, lint and build commands
+the number of uncommitted files and the project's detected test, lint and build commands
 (`TELLICO_ORIENTATION=0`). `tellico-markup-scrub` keeps literal tool-call
-tags in files and web pages from confusing llama.cpp's tool-call parser; it
+tags in files, command output and web pages from confusing llama.cpp's tool-call parser; it
 has no switch. The full table of plugins and switches is in
 [`docs/prompt-architecture.md`](docs/prompt-architecture.md#plugins-and-their-switches).
 
