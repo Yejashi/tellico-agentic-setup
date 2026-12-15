@@ -29,7 +29,7 @@ async function hook(directory) {
   };
 }
 
-const appended = text => text.split("\n").slice(1).join("\n");
+const appended = text => text.split("\n\n").slice(1).join("\n\n");
 const hasYaml = spawnSync("python3", ["-c", "import yaml"]).status === 0;
 
 test("a Python file left unparsable gets the error, by the path the agent gave", async t => {
@@ -37,7 +37,7 @@ test("a Python file left unparsable gets the error, by the path the agent gave",
   const run = await hook(dir);
   writeFileSync(join(dir, "bad.py"), "def f(:\n    return 1\n");
   const seen = await run("edit", { path: "bad.py", oldString: "a", newString: "b" });
-  assert.match(seen, /^Edited bad\.py\nProblems in bad\.py after this edit:\nbad\.py:1:\d+: SyntaxError/);
+  assert.match(seen, /^Edited bad\.py\n\nProblems in bad\.py after this edit:\nbad\.py:1:\d+: SyntaxError/);
   assert.ok(!seen.includes(dir), "absolute paths are shown as the agent's own");
   writeFileSync(join(dir, "ok.py"), "x = 1\n");
   assert.equal(appended(await run("write", { path: join(dir, "ok.py"), content: "x = 1\n" })), "");
@@ -123,8 +123,9 @@ test("the older filePath spelling and an empty content list are handled", async 
   writeFileSync(join(dir, "bad.py"), "def f(:\n");
   const event = { tool: "write", status: "completed", input: { filePath: join(dir, "bad.py") }, result: { output: "Wrote file", content: [] } };
   await handler(event);
-  assert.equal(event.result.content[0].text, "Wrote file");
-  assert.match(event.result.content[1].text, /^Problems in .*bad\.py after this edit:/);
+  // One text part, never two: Magic Context turns a multi-part result into a JSON array literal.
+  assert.equal(event.result.content.length, 1);
+  assert.match(event.result.content[0].text, /^Wrote file\n\nProblems in .*bad\.py after this edit:/);
   await handler(null);
   await handler({ tool: "edit", status: "completed", input: null, result: {} });
   await handler({ tool: "edit", status: "completed", input: { path: "bad.py" }, result: null });

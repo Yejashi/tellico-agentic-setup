@@ -36,10 +36,18 @@ function append(result, text) {
   // Once only, should a second instance of this plugin see the same call.
   const header = text.split("\n")[0];
   if (Array.isArray(result.content) && result.content.some(part => part && typeof part.text === "string" && part.text.startsWith(header))) return;
-  if (Array.isArray(result.content) && result.content.length) {
-    result.content.push({ type: "text", text });
+  // Merge into the existing text part rather than adding a second part: with
+  // Magic Context loaded, a multi-part result reaches the model as a JSON
+  // array literal with escaped newlines (measured 2026-12-15), while a single
+  // text part stays plain text.
+  const parts = Array.isArray(result.content) ? result.content : [];
+  const last = [...parts].reverse().find(part => part && part.type === "text" && typeof part.text === "string");
+  if (last) {
+    last.text = last.text + "\n\n" + text;
+  } else if (parts.length) {
+    parts.push({ type: "text", text });
   } else if (typeof result.output === "string") {
-    result.content = [{ type: "text", text: result.output }, { type: "text", text }];
+    result.content = [{ type: "text", text: result.output + "\n\n" + text }];
   } else {
     result.content = [{ type: "text", text }];
   }
