@@ -1,11 +1,8 @@
 // Subagents panel for OpenCode 2's session sidebar: one row per subagent of
 // the session on screen, running ones first, and a click opens that
-// subagent's session so its progress can be read.
-//
-// OpenCode 1 gets the vendored plugins/tui/subagent-watch.js instead. That
-// panel is written against OpenCode 1's TUI API ({ id, tui }) and has no
-// OpenCode 2 release, so this is a small port of the part that matters --
-// listing and opening workers -- onto OpenCode 2's contract:
+// subagent's session so its progress can be read. A small port of the part
+// of opencode-subagent-watch that matters -- listing and opening workers --
+// onto OpenCode 2's TUI contract:
 //
 //   - a TUI plugin is a directory whose `tui.js` default-exports
 //     { id, setup(context) }; bin/opencode-tellico adds it to the `plugins`
@@ -17,7 +14,7 @@
 //     list follows the sessions without polling;
 //   - context.ui.router.navigate({ type: "session", sessionID }) opens one.
 //
-// Plain JavaScript in Solid's compiled form, like the vendored panel, because
+// Plain JavaScript in Solid's compiled form, because
 // OpenCode loads it with its own runtime: no build step, and only the
 // specifiers OpenCode maps for plugins (@opentui/solid, solid-js). It must
 // never throw into the TUI: anything unexpected renders nothing instead.

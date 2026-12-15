@@ -17,6 +17,14 @@ test("a fresh install contains every plugin the config names", t => {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const key = join(home, "key");
   writeFileSync(key, "sk-tellico-test\n", { mode: 0o600 });
+  // What an install from before OpenCode 1 was dropped left behind.
+  const installed = join(home, ".config/tellico-qwen");
+  const legacy = ["tui.json", "plugins/tui/subagent-watch.js",
+    "plugins/compaction-guard/index.js", "plugins/compaction-guard/package.json"];
+  for (const file of legacy) {
+    mkdirSync(join(installed, file, ".."), { recursive: true });
+    writeFileSync(join(installed, file), "old\n");
+  }
   const result = spawnSync("sh", [join(root, "install.sh"), "--gateway", "--api-key-file", key, "--no-start"], {
     env: { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, ".config"),
       XDG_STATE_HOME: join(home, ".local/state"), XDG_CACHE_HOME: join(home, ".cache") },
@@ -27,12 +35,20 @@ test("a fresh install contains every plugin the config names", t => {
   assert.equal(result.status, 0, result.stderr);
   const pluginDir = join(home, ".config/tellico-qwen/plugins");
   const named = config.plugin.map(entry => entry.replace("__TELLICO_PLUGIN_DIR__/", ""));
-  assert.ok(named.length >= 6);
+  assert.deepEqual(named.sort(), ["disk-guard", "dispatch-balance", "loop-guard", "remote-control", "secret-guard"]);
   for (const name of named) {
     for (const file of ["index.js", "package.json"]) {
       assert.ok(existsSync(join(pluginDir, name, file)), `${name}/${file} not installed`);
     }
   }
+  for (const file of legacy) assert.ok(!existsSync(join(installed, file)), `${file} left behind`);
+  assert.ok(!existsSync(join(pluginDir, "tui")));
+  assert.ok(!existsSync(join(pluginDir, "compaction-guard")));
+  // And doctor's drift check finds every installed copy, none missing or stale.
+  const drift = spawnSync("sh", ["-c",
+    '. "$1/lib/checks.sh"; tellico_check_drift "$1" "$2" "$3"; echo "rc=$? stale=$tellico_drifted absent=$tellico_drift_absent"',
+    "sh", root, installed, join(home, ".local/bin")], { encoding: "utf8" });
+  assert.equal(drift.stdout.trim(), "rc=0 stale= absent=");
 });
 
 // install.sh adds a "tellico" OpenCode instance to t3code's settings. Every

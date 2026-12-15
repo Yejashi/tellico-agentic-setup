@@ -18,8 +18,6 @@
 // and session.interrupt for the two commands. That is why no port on this
 // machine is opened or forwarded -- both directions are requests it makes out
 // to the relay, authenticated with the user's own gateway key.
-//
-// OpenCode 1 has none of that context, so there it is inert.
 
 import { appendFileSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
@@ -345,8 +343,4 @@ async function setup(context) {
   };
 }
 
-// OpenCode 1 calls every exported function as a plugin, so this one returns
-// no hooks: it has no counterpart to the v2 context there.
-export const RemoteControlPlugin = async () => ({});
-
-export default { id: "tellico-remote-control", server: RemoteControlPlugin, setup };
+export default { id: "tellico-remote-control", setup };

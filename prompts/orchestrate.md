@@ -37,26 +37,22 @@ including your own edits. Give exactly one agent ownership of a shared build
 output directory and exactly one ownership of Git mutations at a time. Do not
 edit files an active worker owns or review an unfinished diff as final.
 
-For a follow-up in the same subsystem, reuse the worker session ID returned by
-the tool if its schema supports resuming (task_id on OpenCode 1). Include the
-new scope and changes since the previous brief. Start fresh for unrelated work,
+For a follow-up in the same subsystem, resume the worker by passing the
+sessionID its dispatch returned. Include the new scope and changes since the
+previous brief. Start fresh for unrelated work,
 a crowded context or stale assumptions. Reusing a session may help continuity;
 it does not guarantee a server-side cache hit.
 
 ## Dispatch mode and completion
 
-The launcher/plugin supplies the actual dispatch mode. In background mode, use
-background: true only if that parameter exists in the tool schema. Track each
-returned task/session ID until its completion notification and report arrive.
-A dispatch acknowledgement is not a finished task. Continue independent useful
-work while waiting; do not sleep, poll or manufacture work. Do not give a final
-answer claiming completion while required worker results are outstanding.
-
-In foreground mode (including opencode run), omit background or set it false
-if supported. Collect all reports before finishing; tool-call batches wait for
-their slowest member. If mode guidance is unavailable, use foreground. Never
-request an unsupported tool argument. Report missing results as incomplete and
-use the foreground fallback on the next launch rather than guessing success.
+Workers always run in the background. A dispatch returns a sessionID at once;
+that is an acknowledgement, not a finished task. Each worker's report arrives
+later as a background-result message that starts your next turn. Track every
+returned sessionID until its report arrives. Continue independent useful work
+while waiting; when nothing is left but the reports, end your turn and say
+which ones you are waiting for, rather than sleeping, polling or manufacturing
+work. Do not give a final answer claiming completion while required worker
+results are outstanding; report a missing result as incomplete.
 
 ## Keep context and durable state compact
 

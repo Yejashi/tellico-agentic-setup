@@ -41,8 +41,7 @@
 // step; it is nudged again only after it has made progress. A worker is left
 // alone: its announcement is its report, and its lead reads it.
 //
-// On by default; TELLICO_LOOP_GUARD=0 turns both off. OpenCode 1 has no
-// plugin context for any of this, so there it is inert.
+// On by default; TELLICO_LOOP_GUARD=0 turns both off.
 
 import { appendFileSync } from "node:fs";
 import { LoopDetector } from "./detector.js";
@@ -265,7 +264,4 @@ async function setup(context) {
   };
 }
 
-// OpenCode 1 calls every exported function as a plugin; this one adds nothing.
-export const LoopGuardPlugin = async () => ({});
-
-export default { id: "tellico-loop-guard", server: LoopGuardPlugin, setup };
+export default { id: "tellico-loop-guard", setup };

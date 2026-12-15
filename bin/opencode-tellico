@@ -54,8 +54,8 @@ work agent to medium. There are three ways to change it:
   --think LEVEL      the whole session, every agent, including ones you
                      switch to with "tab"
   ctrl+t             cycle the current agent's level inside the session;
-                     ctrl+x t lists them. A worker keeps the level the
-                     session was launched with.
+                     "variant" in the command palette (ctrl+p) lists them.
+                     A worker keeps the level the session was launched with.
   /think-LEVEL ...   one request, e.g. "/think-off fix this import order"
 
   off      no reasoning at all, fastest
@@ -106,13 +106,6 @@ environment:
   TELLICO_LEAD_NODE
                    Force the lead node to 0 or 1 instead of deriving it from
                    this device.
-  TELLICO_BACKGROUND_SUBAGENTS
-                   Set to 1 to dispatch workers in the background in an
-                   interactive session: the lead keeps working and is
-                   notified as each worker finishes. Off by default, so a
-                   dispatch blocks the lead until every worker in the batch
-                   has reported. Never on for "run", which has no later turn
-                   for a result to arrive in.
   TELLICO_OPENCODE_STANDALONE
                    Force OpenCode's --standalone flag on (1) or off (0).
                    Unset, the flag is used when this OpenCode supports it,
@@ -146,8 +139,7 @@ environment:
                    Which service answers the agents' websearch tool: tavily
                    (the default), exa, parallel, random, or off for work whose
                    queries should not leave this machine. Every query is sent
-                   to that service. OpenCode 1 has no Tavily, so there it uses
-                   Exa unless parallel is chosen.
+                   to that service.
   TELLICO_AGENT_TRACE
                    Optional absolute JSONL path for tool/dispatch timing.
                    Logs metadata only, never commands, prompts or outputs.
@@ -340,6 +332,17 @@ fi
 # shellcheck disable=SC1090
 . "$checks"
 
+# This setup is OpenCode 2 only (2.5.0 or newer; doctor.sh warns on an older
+# 2.x). OpenCode 1 would ignore most of the runtime config below without a
+# word, so it is refused here. Only a version that positively reads 1 is
+# refused: one that cannot be read is let through, allowlist-first like every
+# other check here.
+if [ "$(tellico_opencode_major)" = 1 ]; then
+  echo 'opencode-tellico: OpenCode 1 is no longer supported; this setup needs OpenCode 2.5.0 or newer.' >&2
+  echo 'Upgrade with: opencode upgrade --major' >&2
+  exit 1
+fi
+
 # Shared with pi-tellico, so one device does not lead on node 0 in one harness
 # and node 1 in the other.
 if [ -z "$node" ]; then
@@ -433,41 +436,13 @@ if ! "$tunnel_command" start >/dev/null; then
   exit 1
 fi
 
-# A finished worker's slot cannot be reused while the lead is still blocked on
-# the rest of its tool-call batch, so a lopsided pair idles a server until its
-# slowest member ends. Background subagents remove that barrier: the lead is
-# notified as each worker lands and can dispatch into the freed slot. The task
-# tool only grows its "background" parameter when this is set, which is why it
-# travels with the session rather than living in the config.
-#
-# It is off by default since 2026-10-14, and TELLICO_BACKGROUND_SUBAGENTS=1
-# turns it on. In practice the model handled the asynchrony badly: a lead
-# with workers in flight has to track which reports are still owed, take
-# completion notifications mid-turn, and keep the shared status file in step
-# with commits landing underneath it, and the leads on this cluster lost
-# track -- stale status files, and a lead arguing with itself over whether to
-# dispatch the next slice or record the last one until it looped. Blocking
-# on the batch gives up overlap but leaves one simple order: dispatch, wait,
-# read both reports, decide. It also frees the lead's slot for other users
-# while the workers run, which matters on four shared slots. And upstream
-# issue 48826 reports a subagent with pending background work being marked
-# complete early and its result never collected.
-#
-# "opencode run" never gets it, whatever the variable says. A one-shot run
-# ends its turn as soon as the model stops speaking, and a background result
-# arrives as a notification that needs a *later* turn to land in, so there is
-# nowhere for it to go. Measured, not assumed: the same two-worker dispatch
-# that reports both lines in the foreground ends with "Waiting for their
-# reports" and loses both when run in the background. An interactive session
-# has further turns and is the only place the notification can be delivered.
-case ${TELLICO_BACKGROUND_SUBAGENTS:-0} in
-  1|true|yes|on)
-    background_env=OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true
-    ;;
-  *)
-    background_env=OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=false
-    ;;
-esac
+# Workers always run in the background on OpenCode 2.5: a subagent call
+# returns a sessionID at once, and each report arrives later as a
+# <background-result> message that wakes the lead, in the TUI, in serve and in
+# "run" alike (measured 2026-12-15). OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS,
+# which this launcher used to set, no longer exists there, so there is no
+# dispatch mode to choose; plugins/dispatch-balance tells the lead how to
+# treat a dispatch return.
 
 model_id=qwen3.8-27b-gsq-iq3s
 model="tellico-${node}/${model_id}"
@@ -476,7 +451,9 @@ model="tellico-${node}/${model_id}"
 # applies the *session's* variant to every request in it, these agents
 # included, and ignores an agent-level variant for them, so a separate model
 # entry is the only thing that keeps a title or a summary from reasoning
-# under --think xhigh. plugins/compaction-guard still covers OpenCode 1.
+# under --think xhigh. OpenCode 2.5 also asks for effort "low" on small-model
+# calls and maps it to a model's own "low" variant when there is one, which
+# would turn thinking on, so the twin must keep having no variants.
 quiet_model="${model}-quiet"
 # Which primary agent the session opens on: build-tellico by default, which
 # does the whole job on one server and cannot dispatch at all, or with
@@ -493,24 +470,13 @@ fi
 # visible to other session helpers, and matches an explicit user selection.
 export TELLICO_LEAD_NODE="$node"
 # Background workers run while the lead keeps talking, so their entries
-# scroll out of view. tui.json loads a sidebar panel listing them, and binds
-# the model-variant list to <leader>t so the thinking level can be picked
-# rather than only cycled with the built-in ctrl+t. OpenCode merges it over the
-# user's own tui.json rather than replacing it. Skipped when an older install
-# never wrote one, and on OpenCode 2: the vendored panel is written against
-# OpenCode 1's TUI plugin API ({id, tui}) and has no OpenCode 2 release, whose
-# TUI plugins are {id, setup}. Skipping it there costs only the extra binding;
-# ctrl+t is built in. An unreadable version keeps the old behaviour.
-opencode_major=$(tellico_opencode_major)
-if [ -r "$config_dir/tui.json" ] && [ "${opencode_major:-1}" -lt 2 ]; then
-  export OPENCODE_TUI_CONFIG="$config_dir/tui.json"
-fi
+# scroll out of view; a sidebar panel lists them and opens one on a click.
 # OpenCode 2 reads TUI plugins from the "plugins" list of its CLI config
-# (~/.config/opencode/cli.json), not tui.json, and takes a per-launch overlay
-# in OPENCODE_CLI_CONFIG_CONTENT. The overlay replaces arrays rather than
+# (~/.config/opencode/cli.json) and takes a per-launch overlay in
+# OPENCODE_CLI_CONFIG_CONTENT. The overlay replaces arrays rather than
 # merging them, so the user's own plugins are read and kept. When they cannot
 # be read safely the panel is skipped instead of dropping them.
-if [ "${opencode_major:-1}" -ge 2 ] && [ -z "${OPENCODE_CLI_CONFIG_CONTENT:-}" ] &&
+if [ -z "${OPENCODE_CLI_CONFIG_CONTENT:-}" ] &&
   [ -r "$config_dir/plugins/tui-v2/subagents/tui.js" ]; then
   cli_overlay=$(tellico_cli_plugin_overlay "$config_dir/plugins/tui-v2/subagents")
   if [ -n "$cli_overlay" ]; then
@@ -526,31 +492,21 @@ fi
 # cancel. Tavily is pinned rather than "random" because its results are a
 # quarter of the size of Exa's, so less of them is lost to the tool_output cap;
 # the cost is no failover when keyless use is rate limited, which a
-# TAVILY_API_KEY in the environment lifts. OpenCode 1 has only Exa and
-# Parallel, enabled by an environment variable rather than config.
-websearch_config=
-websearch_env=
-if [ "${opencode_major:-1}" -ge 2 ]; then
-  case $websearch in
-    off) websearch_config=',"websearch":false' ;;
-    *) websearch_config=",\"websearch\":{\"provider\":\"${websearch}\"}" ;;
-  esac
-else
-  case $websearch in
-    off) ;;
-    parallel) websearch_env=OPENCODE_ENABLE_PARALLEL=1 ;;
-    *) websearch_env=OPENCODE_ENABLE_EXA=1 ;;
-  esac
-fi
+# TAVILY_API_KEY in the environment lifts. "off" removes the tool.
+case $websearch in
+  off) websearch_config=',"websearch":false' ;;
+  *) websearch_config=",\"websearch\":{\"provider\":\"${websearch}\"}" ;;
+esac
 
-# A thinking level is a model variant, so it is set per agent, and it overrides
-# the medium that config/opencode.json gives every work agent. All six get it,
-# not only the one this session opens on, because "tab" switches primary agent
-# inside a session and --think is meant to hold for the session. Title, summary
-# and compaction are excluded: they are the session's own overhead and are held
-# at no thinking at all, by their agent options and by
-# plugins/compaction-guard, so that a summary cannot spend its output budget on
-# reasoning and come back truncated -- which ends the session.
+# --think holds for the whole session, so both primaries on both nodes get
+# it, not only the one this session opens on: "tab" switches primary agent
+# inside a session. On OpenCode 2.5 a per-launch agent "variant" is dropped
+# unless the same entry also names the agent's model, and then it outranks
+# the installed variant (medium); measured 2026-12-15, where a bare variant
+# left the lead at medium. Workers get no variant here: theirs travels in the
+# worker providers' extraBody below, which an agent variant would outrank.
+# Title, summary and compaction run on the quiet model and are never given a
+# level.
 #
 # --steps applies to both primary agents. Workers keep their bounded limits
 # so extending an unattended session does not extend every delegated task.
@@ -558,21 +514,14 @@ fi
 # later one silently replace the earlier.
 think_overrides=""
 for tellico_agent in orchestrate-tellico-0 orchestrate-tellico-1 \
-  build-tellico-0 build-tellico-1 tellico-worker-0 tellico-worker-1; do
+  build-tellico-0 build-tellico-1; do
   tellico_fields=""
-  if [ "${tellico_agent#tellico-worker-}" != "$tellico_agent" ]; then
-    # Always written, so TELLICO_WORKER_THINK takes effect on OpenCode 1 too.
-    tellico_fields="\"variant\":\"${worker_think}\""
-  elif [ -n "$think" ]; then
-    tellico_fields="\"variant\":\"${think}\""
+  if [ -n "$think" ]; then
+    tellico_fields="\"model\":\"tellico-${tellico_agent##*-}/${model_id}\",\"variant\":\"${think}\""
   fi
-  case $tellico_agent in
-    build-tellico-*|orchestrate-tellico-*)
-      if [ -n "$steps" ]; then
-        tellico_fields="${tellico_fields:+${tellico_fields},}\"steps\":${steps}"
-      fi
-      ;;
-  esac
+  if [ -n "$steps" ]; then
+    tellico_fields="${tellico_fields:+${tellico_fields},}\"steps\":${steps}"
+  fi
   if [ -n "$tellico_fields" ]; then
     think_overrides="${think_overrides},\"${tellico_agent}\":{${tellico_fields}}"
   fi
@@ -585,8 +534,9 @@ done
 # appended to the installed file's list, not merged with it, and a plugin
 # named in both loads twice -- measured on 2.0.26 with marker-writing probe
 # plugins, where the duplicate's server hook ran twice -- so repeating the
-# three local plugins here would double every guard. OpenCode 1 and 2 both
-# read "plugin". The plugin owns the window from here, so OpenCode's own
+# three local plugins here would double every guard. (2.5.0 no longer
+# double-loads a local plugin named in both, measured 2026-12-15, but an npm
+# package named twice is untested.) The plugin owns the window from here, so OpenCode's own
 # compaction and pruning are turned off the way its setup wizard does;
 # compaction.reserved and the rest of that block become inert for the session.
 magic_context_config_json=
@@ -595,18 +545,11 @@ if [ "$magic_context" = 1 ]; then
 fi
 
 # One per-launch "provider" block, because a repeated key would let the later
-# copy replace the earlier: --connection repoints the endpoints, and on
-# OpenCode 2 --think sets the model-level thinking level. OpenCode 2 ignores
-# an agent's variant when it opens a session -- the think_overrides above
-# only reach OpenCode 1 -- but it does send model options.extraBody, merged
-# under whatever variant the session later picks (ctrl+t, /think-*), so the
-# narrower scope still wins (measured on 2.0.26). The quiet model is a
-# separate entry and keeps thinking off.
-# OpenCode 1 keeps the plain model for overhead: plugins/compaction-guard
-# already forces thinking off there, and the quiet entry is only proven on 2.
-if [ "${opencode_major:-1}" -lt 2 ]; then
-  quiet_model=$model
-fi
+# copy replace the earlier: --connection repoints the endpoints, and --think
+# sets the model-level thinking level. OpenCode sends model
+# options.extraBody, merged under whatever variant the agent or the session
+# picks (ctrl+t, /think-*), so the narrower scope still wins. The quiet model
+# is a separate entry and keeps thinking off.
 # The chat_template_kwargs (and stop) that select a thinking level, for the
 # per-launch provider block below.
 tellico_think_body() {
@@ -619,22 +562,18 @@ tellico_think_body() {
     printf '{"chat_template_kwargs":{"enable_thinking":true,"reasoning_effort":"%s","preserve_thinking":false}}' "$1"
   fi
 }
-# OpenCode 2 only (OpenCode 1 takes the agent variants above). The leads'
-# providers carry --think when it is given. The workers' providers always
-# carry the workers' level, and this is the only place it is set on 2.2.5:
-# a per-launch agent variant is dropped there, and an installed one would
-# outrank this and pin every dispatched worker to it whatever --think says,
-# which is why config/opencode.json gives the workers none. Measured
-# 2026-11-14 with a stand-in lead dispatching a worker: default xhigh,
-# --think low and TELLICO_WORKER_THINK=low both reached the worker as low.
+# The leads' providers carry --think when it is given. The workers' providers
+# always carry the workers' level, and this is the only place it is set: an
+# installed agent variant would outrank it and pin every dispatched worker
+# whatever --think says, which is why config/opencode.json gives the workers
+# none. Measured on 2.5.0 (2026-12-15): default xhigh, --think low and
+# TELLICO_WORKER_THINK=low all reached a dispatched worker.
 lead_think_body=
 worker_think_body=
-if [ "${opencode_major:-1}" -ge 2 ]; then
-  if [ -n "$think" ]; then
-    lead_think_body=$(tellico_think_body "$think")
-  fi
-  worker_think_body=$(tellico_think_body "$worker_think")
+if [ -n "$think" ]; then
+  lead_think_body=$(tellico_think_body "$think")
 fi
+worker_think_body=$(tellico_think_body "$worker_think")
 provider_config=
 if [ -n "$connection" ] || [ -n "$lead_think_body" ] || [ -n "$worker_think_body" ]; then
   for tellico_provider in tellico-0 tellico-0-worker tellico-1 tellico-1-worker; do
@@ -687,25 +626,22 @@ runtime_config="{\"model\":\"${model}\",\"small_model\":\"${quiet_model}\",\"def
 # outright), so the lead model and agent reach the session through
 # $runtime_config. "opencode run" does accept it, and passing it there keeps a
 # non-interactive run from depending on config precedence alone.
-# $standalone_flag, $background_env and $websearch_env are each one word or
-# empty, so all three must stay unquoted.
+# $standalone_flag is one word or empty, so it must stay unquoted.
 # shellcheck disable=SC2086
 if [ "${1:-}" = run ]; then
   shift
-  # No later turn to deliver a background result into; see above.
-  background_env=OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=false
   # --model outranks the agent's own model, so it is left off when the run
   # names an agent or a model itself. Otherwise "run --agent
   # tellico-worker-1" (a worker run by hand) would run on the lead's
   # provider: no X-Tellico-Role: worker header for the gateway's lead-first
   # admission, and no worker thinking level.
   #
-  # A run opened on a worker gets that worker's own provider and the
-  # workers' level as the session variant, "provider/model#variant": on
-  # 2.2.5 the agent variant from the installed config outranks a per-launch
-  # provider setting, and a per-launch agent variant is dropped, so this is
-  # the one place --think / TELLICO_WORKER_THINK reach such a run.
-  run_model_args="--model $model"
+  # The level travels as the session variant, "provider/model#variant": a
+  # --model without one drops the agent's variant, so a plain run used to
+  # reach the server with no level at all (measured on 2.5.0). A run opened
+  # on a worker gets that worker's own provider and the workers' level, the
+  # one place --think / TELLICO_WORKER_THINK reach such a run.
+  run_model_args="--model ${model}#${think:-medium}"
   tellico_prev=
   for tellico_arg in "$@"; do
     tellico_agent_arg=
@@ -729,7 +665,7 @@ if [ "${1:-}" = run ]; then
     tellico_prev=$tellico_arg
   done
   # $run_model_args is two words or empty; model ids contain no spaces.
-  exec env $background_env $websearch_env OPENCODE_CONFIG="$client_config" \
+  exec env OPENCODE_CONFIG="$client_config" \
     OPENCODE_CONFIG_CONTENT="$runtime_config" \
     opencode run $standalone_flag $run_model_args "$@"
 fi
@@ -738,19 +674,15 @@ fi
 # same agents, plugins and runtime config as the TUI, with no TUI. A plain
 # "opencode serve" is already a private server (only "--service" registers the
 # shared one), so it needs no --standalone, and it reads OPENCODE_CONFIG like a
-# standalone TUI does. It follows the same dispatch default as the TUI, and
-# TELLICO_BACKGROUND_SUBAGENTS=1 can turn background on here too: a client UI
-# stays connected and has later turns for the notification to land in, which
-# is exactly what "run" lacks.
-# shellcheck disable=SC2086
+# standalone TUI does.
 if [ "${1:-}" = serve ]; then
   shift
-  exec env $background_env $websearch_env OPENCODE_CONFIG="$client_config" \
+  exec env OPENCODE_CONFIG="$client_config" \
     OPENCODE_CONFIG_CONTENT="$runtime_config" \
     opencode serve "$@"
 fi
 
 # shellcheck disable=SC2086
-exec env $background_env $websearch_env OPENCODE_CONFIG="$client_config" \
+exec env OPENCODE_CONFIG="$client_config" \
   OPENCODE_CONFIG_CONTENT="$runtime_config" \
   opencode $standalone_flag "$@"

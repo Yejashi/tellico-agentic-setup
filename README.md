@@ -155,8 +155,8 @@ means a matching change to `config/opencode.json` here.
 
 If someone gave you an API key, that key is all you need. The gateway URL is
 built into this repository. You need Linux, macOS, or WSL with `curl`, `sed`,
-`install`, and [OpenCode](https://opencode.ai/docs/) on `PATH` -- no `ssh`, no
-VPN, no cluster account.
+`install`, and [OpenCode](https://opencode.ai/docs/) 2.5.0 or newer on `PATH`
+-- no `ssh`, no VPN, no cluster account. OpenCode 1 is not supported.
 
 ```bash
 git clone https://github.com/Yejashi/tellico-agentic-setup.git
@@ -209,7 +209,8 @@ Follow these in order; each step depends on the one before it. Run
 
 2. **Install the tools.** The device needs Linux, macOS, or WSL with a POSIX
    shell, plus `ssh`, `curl`, `sed`, `install`, and
-   [OpenCode](https://opencode.ai/docs/) on `PATH`.
+   [OpenCode](https://opencode.ai/docs/) 2.5.0 or newer on `PATH`. OpenCode 1
+   is not supported; `opencode upgrade --major` moves an old install across.
 
 3. **Reach the network.** `tellico.icl.utk.edu` is only reachable from the
    site network, so connect to the VPN when off site.
@@ -398,18 +399,15 @@ OpenCode's external-directory permission behavior. Repository instructions
 still apply: a project that restricts the lead to read-only Git or requires a
 separate commit worker retains that workflow until its own rules are revised.
 
-Dispatch is foreground by default: the lead sends its workers off together and
-waits until every one has reported before it continues. That gives up some
-overlap, and in exchange the lead never has to track reports that are still
-owed or take notifications mid-turn -- bookkeeping the model handled badly in
-practice -- and its slot is free for other users while the workers run.
-`TELLICO_BACKGROUND_SUBAGENTS=1` turns background dispatch on for interactive
-sessions, where the lead keeps working and is notified as each worker
-finishes; `opencode run` is always foreground. The dispatch plugin tells the
-agent which mode is active.
+Workers always run in the background on OpenCode 2.5: a dispatch returns at
+once with the worker's session ID, the lead can keep working, and each report
+arrives later as a message that starts the lead's next turn -- in the TUI, in
+`serve` and in `opencode run` alike. There is no foreground mode left to
+choose. The dispatch plugin reminds the lead that a dispatch return is an
+acknowledgement, not a finished task.
 
 For consecutive slices in the same subsystem, the prompt allows resuming the
-worker session if the tool provides that facility (`task_id` on OpenCode 1).
+worker session by passing the `sessionID` its dispatch returned.
 Use a fresh session for unrelated work or stale/crowded context. This can avoid
 repeated orientation but does not guarantee prompt-cache reuse.
 
@@ -417,7 +415,7 @@ repeated orientation but does not guarantee prompt-cache reuse.
 
 The existing gateway monitor shows request load, queueing, generation/prefill
 rates and aggregate cache behavior. An optional client-side trace adds tool and
-dispatch durations for both supported plugin APIs:
+dispatch durations:
 
 ```bash
 TELLICO_AGENT_TRACE="$PWD/tellico-agent-trace.jsonl" opencode-tellico 0
@@ -431,9 +429,9 @@ Trace write failures never fail a tool. Rotate/remove the file between measured
 runs; it has no automatic size limit. The file is gitignored by basename.
 
 `tool_return.duration_ms` measures a tool call; `dispatch_return.duration_ms`
-measures foreground task latency or background acknowledgement latency.
+measures how long a dispatch took to be acknowledged, not the worker's run.
 `completion_observable: false` means the return cannot establish worker
-completion. Even foreground return is not proof that acceptance passed. The
+completion, and a worker's report is not proof that acceptance passed. The
 trace does not measure model generation, reasoning tokens or request prefill:
 use server timings and session exports alongside it. Do not add overlapping
 agent/tool durations to estimate total wall time.
@@ -448,8 +446,7 @@ The sidebar lists the session's subagents -- which worker, what it was asked,
 and whether it is still running -- and clicking one opens its session so you
 can follow its progress.
 OpenCode 2 hides the sidebar until you press `ctrl+x b` (or run "Show
-sidebar" from `ctrl+p`). On OpenCode 1 the panel is the vendored
-`subagent-watch`; on OpenCode 2 it is `plugins/tui-v2/subagents`.
+sidebar" from `ctrl+p`). The panel is `plugins/tui-v2/subagents`.
 
 ### Controlling how much it thinks
 
@@ -469,10 +466,9 @@ cluster happens to start `llama-server` with `--reasoning-effort medium` too,
 but the client no longer depends on that, and the template's own default is
 `xhigh`. Change `agent.*.variant` there to move the default.
 
-> **OpenCode 2:** fixed as of 2026-10-13. 2.0.26 only forwards settings
-> written as `extraBody`, so the config now carries both spellings, and the
-> session's title, summary and compaction run on a no-thinking twin of the
-> model. Measured end to end: `off` produces no reasoning at all, and a level
+> OpenCode only forwards request settings written as `extraBody`, so that
+> is the only form the config uses, and the session's title, summary and
+> compaction run on a no-thinking twin of the model. Measured end to end: `off` produces no reasoning at all, and a level
 > chosen inside the session overrides the one given at launch.
 
 There are three ways to change it, from widest to narrowest scope.
@@ -488,7 +484,7 @@ Inside a running session, with OpenCode's own variant controls:
 
 ```text
 ctrl+t      cycle the level
-ctrl+x t    list the levels and pick one
+ctrl+p      then "variant": list the levels and pick one
 ```
 
 For one request:
@@ -501,12 +497,10 @@ For one request:
 The workers default to `xhigh` (`TELLICO_WORKER_THINK` changes that): they get
 narrow, well-specified tasks, where thinking longer is cheap insurance, while a
 lead's reasoning sits on the critical path of every turn. `--think` applies to
-the lead and both workers (verified on 2.2.5 for a dispatched worker). `ctrl+t`
+the lead and both workers (verified on 2.5.0 for a dispatched worker). `ctrl+t`
 changes the session's model variant, which is the lead's: a worker dispatched
 afterwards still runs at the level the session was launched with, so reach for
-`--think` when you want the whole fleet moved. `ctrl+x t` is this setup's
-binding (`config/tui.json`) and is OpenCode 1 only; `ctrl+t` is built in and
-works on both.
+`--think` when you want the whole fleet moved.
 
 Title, summary and compaction never think at all, whatever you ask for: they
 are the session's own overhead rather than work you asked for, and a summary
@@ -561,12 +555,11 @@ Both are closed now:
   recorded with `variant: xhigh` -- so the model reasoned at length and the
   summary itself could be cut off. Measured across 193 compactions on this
   device, summaries run 600-7,400 output tokens with thinking on, median 3,215,
-  and the thinking is all of the variance. OpenCode 1.18.30's own compaction
-  allows 32,000, so there was margin here; its newer compaction path hard-caps
-  the summary at 4,096, which 17% of those 193 exceeded. Compaction, summary
-  and title now never think (`plugins/compaction-guard/`, plus
-  `agent.compaction.options` in `config/opencode.json`), which removes the
-  variance instead of relying on the margin.
+  and the thinking is all of the variance; a compaction path that caps the
+  summary at 4,096 would have cut 17% of those 193 short. Compaction, summary
+  and title now never think -- the launcher runs them on the no-thinking
+  `-quiet` twin of the model -- which removes the variance instead of relying
+  on a margin.
 
 - **The compaction request was itself too big for the window.** Compaction
   renders the whole conversation so far into one prompt, reasoning blocks
@@ -613,8 +606,8 @@ It is on by default, but it has measured costs worth knowing:
   `tellico-1-worker` provider with `tellico-0-worker` as the fallback, so the
   gateway queues it behind every lead, and with thinking off, so it cannot
   spend its output budget on reasoning the way OpenCode's own summary once
-  did. `plugins/compaction-guard/` does not cover it: that guard keys on
-  OpenCode's compaction, summary and title agents by name.
+  did. The quiet model does not cover it: the launcher assigns that only to
+  OpenCode's compaction, summary and title agents.
 - **Every request pays for it.** The plugin's guidance block is about 1,400
   tokens in its full form and the five `ctx_*` tool schemas about 2,500 more,
   on every lead and worker request. The installed config picks the `light`
@@ -641,12 +634,13 @@ never in `config/opencode.json`, so `--no-magic-context` can leave it out and
 start a session that does not depend on npm.
 OpenCode appends a runtime `plugin` list to the installed file's list rather
 than merging them, and a plugin named in both loads twice -- measured on
-2.0.26 with marker-writing probe plugins -- which is why the launcher names
-the one package and not the three local plugins as well. Its settings are
+2.0.26 with marker-writing probe plugins (2.5.0 no longer does this for a
+local plugin) -- which is why the launcher names the one package and not the
+local plugins as well. Its settings are
 `config/magic-context.jsonc`, installed to `~/.config/tellico-qwen/` and
 linked from `~/.config/cortexkit/magic-context.jsonc`, the one user-level
 path the plugin reads; a file of your own there is left alone and wins. The
-plugin needs OpenCode 2.0.22 or newer, or OpenCode 1.
+plugin needs OpenCode 2.0.22 or newer; this setup as a whole needs 2.5.0.
 
 ### The pi harness
 
@@ -893,8 +887,8 @@ turns, head and tail kept -- and deliberately puts no `max_tokens` cap on the
 call ("NEVER add a max_tokens wire cap on the summary call",
 `agent/context_compressor.py`). That is the inverse of the arrangement that
 cost this repository a session under OpenCode, where the summary's *output*
-budget was what reasoning ate, so the truncation
-[`plugins/compaction-guard/`](#compaction) exists to prevent cannot happen the
+budget was what reasoning ate, so the truncation the
+[no-thinking quiet model](#compaction) exists to prevent cannot happen the
 same way here.
 
 The overlay still pins summaries thinking-off, for a different reason. The

@@ -24,12 +24,6 @@
             "output": 32768
           },
           "options": {
-            "temperature": 0.5,
-            "top_p": 0.95,
-            "parallel_tool_calls": true,
-            "chat_template_kwargs": {
-              "preserve_thinking": false
-            },
             "extraBody": {
               "temperature": 0.5,
               "top_p": 0.95,
@@ -39,16 +33,10 @@
               },
               "reasoning_budget_tokens": 8192,
               "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
-            },
-            "reasoning_budget_tokens": 8192,
-            "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
+            }
           },
           "variants": {
             "off": {
-              "chat_template_kwargs": {
-                "enable_thinking": false,
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": false,
@@ -57,17 +45,9 @@
                 "stop": [
                   "</think>"
                 ]
-              },
-              "stop": [
-                "</think>"
-              ]
+              }
             },
             "low": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "low",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -78,11 +58,6 @@
               }
             },
             "medium": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "medium",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -93,11 +68,6 @@
               }
             },
             "xhigh": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "xhigh",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -131,13 +101,6 @@
             "output": 32768
           },
           "options": {
-            "temperature": 0.5,
-            "top_p": 0.95,
-            "parallel_tool_calls": true,
-            "chat_template_kwargs": {
-              "enable_thinking": false,
-              "preserve_thinking": false
-            },
             "extraBody": {
               "temperature": 0.5,
               "top_p": 0.95,
@@ -149,10 +112,7 @@
               "stop": [
                 "</think>"
               ]
-            },
-            "stop": [
-              "</think>"
-            ]
+            }
           },
           "id": "qwen3.8-27b-gsq-iq3s",
           "modalities": {
@@ -190,12 +150,6 @@
             "output": 32768
           },
           "options": {
-            "temperature": 0.5,
-            "top_p": 0.95,
-            "parallel_tool_calls": true,
-            "chat_template_kwargs": {
-              "preserve_thinking": false
-            },
             "extraBody": {
               "temperature": 0.5,
               "top_p": 0.95,
@@ -205,16 +159,10 @@
               },
               "reasoning_budget_tokens": 8192,
               "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
-            },
-            "reasoning_budget_tokens": 8192,
-            "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
+            }
           },
           "variants": {
             "off": {
-              "chat_template_kwargs": {
-                "enable_thinking": false,
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": false,
@@ -223,17 +171,9 @@
                 "stop": [
                   "</think>"
                 ]
-              },
-              "stop": [
-                "</think>"
-              ]
+              }
             },
             "low": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "low",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -244,11 +184,6 @@
               }
             },
             "medium": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "medium",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -259,11 +194,6 @@
               }
             },
             "xhigh": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "xhigh",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -297,13 +227,6 @@
             "output": 32768
           },
           "options": {
-            "temperature": 0.5,
-            "top_p": 0.95,
-            "parallel_tool_calls": true,
-            "chat_template_kwargs": {
-              "enable_thinking": false,
-              "preserve_thinking": false
-            },
             "extraBody": {
               "temperature": 0.5,
               "top_p": 0.95,
@@ -315,10 +238,7 @@
               "stop": [
                 "</think>"
               ]
-            },
-            "stop": [
-              "</think>"
-            ]
+            }
           },
           "id": "qwen3.8-27b-gsq-iq3s",
           "modalities": {
@@ -359,12 +279,6 @@
             "output": 32768
           },
           "options": {
-            "temperature": 0.5,
-            "top_p": 0.95,
-            "parallel_tool_calls": true,
-            "chat_template_kwargs": {
-              "preserve_thinking": false
-            },
             "extraBody": {
               "temperature": 0.5,
               "top_p": 0.95,
@@ -374,16 +288,10 @@
               },
               "reasoning_budget_tokens": 8192,
               "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
-            },
-            "reasoning_budget_tokens": 8192,
-            "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
+            }
           },
           "variants": {
             "off": {
-              "chat_template_kwargs": {
-                "enable_thinking": false,
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": false,
@@ -392,17 +300,9 @@
                 "stop": [
                   "</think>"
                 ]
-              },
-              "stop": [
-                "</think>"
-              ]
+              }
             },
             "low": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "low",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -413,11 +313,6 @@
               }
             },
             "medium": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "medium",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -428,11 +323,6 @@
               }
             },
             "xhigh": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "xhigh",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -466,13 +356,6 @@
             "output": 32768
           },
           "options": {
-            "temperature": 0.5,
-            "top_p": 0.95,
-            "parallel_tool_calls": true,
-            "chat_template_kwargs": {
-              "enable_thinking": false,
-              "preserve_thinking": false
-            },
             "extraBody": {
               "temperature": 0.5,
               "top_p": 0.95,
@@ -484,10 +367,7 @@
               "stop": [
                 "</think>"
               ]
-            },
-            "stop": [
-              "</think>"
-            ]
+            }
           },
           "id": "qwen3.8-27b-gsq-iq3s",
           "modalities": {
@@ -528,12 +408,6 @@
             "output": 32768
           },
           "options": {
-            "temperature": 0.5,
-            "top_p": 0.95,
-            "parallel_tool_calls": true,
-            "chat_template_kwargs": {
-              "preserve_thinking": false
-            },
             "extraBody": {
               "temperature": 0.5,
               "top_p": 0.95,
@@ -543,16 +417,10 @@
               },
               "reasoning_budget_tokens": 8192,
               "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
-            },
-            "reasoning_budget_tokens": 8192,
-            "reasoning_budget_message": "I have thought about this enough; I will stop deliberating and take the next concrete step now."
+            }
           },
           "variants": {
             "off": {
-              "chat_template_kwargs": {
-                "enable_thinking": false,
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": false,
@@ -561,17 +429,9 @@
                 "stop": [
                   "</think>"
                 ]
-              },
-              "stop": [
-                "</think>"
-              ]
+              }
             },
             "low": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "low",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -582,11 +442,6 @@
               }
             },
             "medium": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "medium",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -597,11 +452,6 @@
               }
             },
             "xhigh": {
-              "chat_template_kwargs": {
-                "enable_thinking": true,
-                "reasoning_effort": "xhigh",
-                "preserve_thinking": false
-              },
               "extraBody": {
                 "chat_template_kwargs": {
                   "enable_thinking": true,
@@ -635,13 +485,6 @@
             "output": 32768
           },
           "options": {
-            "temperature": 0.5,
-            "top_p": 0.95,
-            "parallel_tool_calls": true,
-            "chat_template_kwargs": {
-              "enable_thinking": false,
-              "preserve_thinking": false
-            },
             "extraBody": {
               "temperature": 0.5,
               "top_p": 0.95,
@@ -653,10 +496,7 @@
               "stop": [
                 "</think>"
               ]
-            },
-            "stop": [
-              "</think>"
-            ]
+            }
           },
           "id": "qwen3.8-27b-gsq-iq3s",
           "modalities": {
@@ -675,7 +515,6 @@
   "plugin": [
     "__TELLICO_PLUGIN_DIR__/secret-guard",
     "__TELLICO_PLUGIN_DIR__/dispatch-balance",
-    "__TELLICO_PLUGIN_DIR__/compaction-guard",
     "__TELLICO_PLUGIN_DIR__/remote-control",
     "__TELLICO_PLUGIN_DIR__/loop-guard",
     "__TELLICO_PLUGIN_DIR__/disk-guard"
@@ -819,27 +658,6 @@
         "*": "allow",
         "task": "deny",
         "doom_loop": "deny"
-      }
-    },
-    "compaction": {
-      "options": {
-        "chat_template_kwargs": {
-          "enable_thinking": false
-        }
-      }
-    },
-    "summary": {
-      "options": {
-        "chat_template_kwargs": {
-          "enable_thinking": false
-        }
-      }
-    },
-    "title": {
-      "options": {
-        "chat_template_kwargs": {
-          "enable_thinking": false
-        }
       }
     }
   },

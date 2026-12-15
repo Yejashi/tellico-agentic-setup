@@ -3,11 +3,25 @@ import { test } from "node:test";
 import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import plugin, { DispatchBalancePlugin } from "../plugins/dispatch-balance/index.js";
+import plugin from "../plugins/dispatch-balance/index.js";
 
-async function fixture(t, background = false, trace = true) {
+// Drives the plugin through OpenCode 2's contract: hooks registered on the
+// context, events shaped { sessionID, id, tool, input }, system parts
+// { type: "text", text }.
+async function load() {
+  const handlers = {};
+  let disposed = 0;
+  const register = async (name, fn) => {
+    handlers[name] = fn;
+    return { dispose() { disposed++; } };
+  };
+  const dispose = await plugin.setup({ tool: { hook: register }, session: { hook: register } });
+  return { handlers, dispose, disposed: () => disposed };
+}
+
+async function fixture(t, trace = true) {
   const dir = mkdtempSync(join(tmpdir(), "tellico-dispatch-"));
-  const keys = ["OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS", "TELLICO_AGENT_TRACE", "TELLICO_LEAD_NODE"];
+  const keys = ["TELLICO_AGENT_TRACE", "TELLICO_LEAD_NODE"];
   const previous = keys.map(key => process.env[key]);
   t.after(() => {
     keys.forEach((key, i) => {
@@ -16,100 +30,80 @@ async function fixture(t, background = false, trace = true) {
     });
     rmSync(dir, { recursive: true, force: true });
   });
-  process.env.OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS = String(background);
   process.env.TELLICO_LEAD_NODE = "0";
   const path = join(dir, "trace.jsonl");
   if (trace) process.env.TELLICO_AGENT_TRACE = path;
   else delete process.env.TELLICO_AGENT_TRACE;
-  return { dir, path, hooks: await DispatchBalancePlugin() };
+  return { dir, path, ...(await load()) };
 }
 
-async function before(hooks, callID, args, tool = "task", sessionID = "lead") {
-  await hooks["tool.execute.before"]({ sessionID, callID, tool }, { args });
+async function before(handlers, id, input, tool = "subagent", sessionID = "lead") {
+  await handlers["execute.before"]({ sessionID, id, tool, input });
 }
-async function after(hooks, callID, tool = "task", sessionID = "lead") {
-  await hooks["tool.execute.after"]({ sessionID, callID, tool });
+async function after(handlers, id, tool = "subagent", sessionID = "lead") {
+  await handlers["execute.after"]({ sessionID, id, tool });
 }
-async function system(hooks, sessionID = "lead") {
-  const output = { system: [] };
-  await hooks["experimental.chat.system.transform"]({ sessionID }, output);
-  return output.system;
+async function system(handlers, sessionID = "lead") {
+  const request = { sessionID, system: [] };
+  await handlers.context(request);
+  return request.system;
 }
 function records(path) {
   return readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line));
 }
 
-test("serial foreground work stays valid without a utilization nudge", async t => {
-  const { hooks, path } = await fixture(t);
-  for (let i = 0; i < 4; i++) {
-    await before(hooks, String(i), { subagent_type: "tellico-worker-1" });
-    await after(hooks, String(i));
-  }
-  const lines = await system(hooks);
-  assert.equal(lines.length, 1);
-  assert.match(lines[0], /foreground/);
-  assert.match(lines[0], /Idle workers are acceptable/);
-  assert.equal(records(path).filter(r => r.event === "dispatch_return").length, 4);
+test("the system line describes background dispatch as one text part", async t => {
+  const { handlers } = await fixture(t);
+  const parts = await system(handlers);
+  assert.equal(parts.length, 1);
+  assert.equal(parts[0].type, "text");
+  assert.match(parts[0].text, /Dispatch mode: background/);
+  assert.match(parts[0].text, /acknowledgement, not worker completion/);
+  assert.match(parts[0].text, /Idle workers are acceptable/);
+  assert.doesNotMatch(parts[0].text, /foreground|background: true/);
 });
 
-test("guidance joins the existing system prompt instead of adding a second system message", async t => {
-  const { hooks } = await fixture(t);
-  await before(hooks, "a", { subagent_type: "tellico-worker-0" });
-  await before(hooks, "b", { subagent_type: "tellico-worker-0" });
-  const output = { system: ["You are the lead."] };
-  await hooks["experimental.chat.system.transform"]({ sessionID: "lead" }, output);
-  assert.equal(output.system.length, 1);
-  assert.match(output.system[0], /^You are the lead\.\n\nDispatch mode: foreground/);
-  assert.match(output.system[0], /concurrent foreground calls/);
+test("the line is the same on every request, so the system text stays cacheable", async t => {
+  const { handlers } = await fixture(t);
+  const first = await system(handlers);
+  await before(handlers, "a", { agent: "tellico-worker-0" });
+  await before(handlers, "b", { agent: "tellico-worker-0" });
+  assert.deepEqual(await system(handlers), first);
 });
 
-test("only known simultaneous foreground calls receive a single placement nudge", async t => {
-  const { hooks } = await fixture(t);
-  await before(hooks, "a", { subagent_type: "tellico-worker-0" });
-  await before(hooks, "b", { subagent_type: "tellico-worker-0" });
-  const lines = await system(hooks);
-  assert.equal(lines.length, 2);
-  assert.match(lines[1], /concurrent foreground calls/);
-  assert.doesNotMatch(lines[1], /idle|half speed/);
-  assert.equal((await system(hooks)).length, 1);
-  await before(hooks, "c", { subagent_type: "tellico-worker-0" });
-  assert.equal((await system(hooks)).length, 1);
-});
-
-test("background acknowledgements are not recorded as worker completions", async t => {
-  const { hooks, path } = await fixture(t, true);
-  const args = { subagent_type: "tellico-worker-1", background: true, task_id: "previous-worker" };
-  await before(hooks, "a", args);
-  await before(hooks, "b", args);
-  await after(hooks, "a");
-  await after(hooks, "b");
-  const returns = records(path).filter(r => r.event === "dispatch_return");
+test("dispatch returns are recorded as acknowledgements, never completions", async t => {
+  const { handlers, path } = await fixture(t);
+  const input = { agent: "tellico-worker-1", sessionID: "ses_previous" };
+  await before(handlers, "a", input);
+  await before(handlers, "b", { agent: "tellico-worker-0" });
+  await after(handlers, "a");
+  await after(handlers, "b");
+  const all = records(path);
+  const returns = all.filter(r => r.event === "dispatch_return");
+  assert.equal(returns.length, 2);
   assert.ok(returns.every(r => r.mode === "background" && r.completion_observable === false));
-  assert.ok(records(path).find(r => r.resumed === true));
-  assert.equal((await system(hooks)).length, 1);
-  assert.match((await system(hooks))[0], /acknowledgement, not worker completion/);
+  const starts = all.filter(r => r.event === "dispatch_start");
+  assert.deepEqual(starts.map(r => [r.worker, r.node, r.resumed]),
+    [["tellico-worker-1", "1", true], ["tellico-worker-0", "0", false]]);
+  assert.ok(starts.every(r => r.lead_node === "0"));
 });
 
-test("per-call mode overrides enablement and unspecified enabled mode stays unknown", async t => {
-  const { hooks, path } = await fixture(t, true);
-  await before(hooks, "foreground", { subagent_type: "tellico-worker-0", background: false });
-  await after(hooks, "foreground");
-  await before(hooks, "unknown", { subagent_type: "tellico-worker-0" });
-  await after(hooks, "unknown");
-  const returns = records(path).filter(r => r.event === "dispatch_return");
-  assert.equal(returns[0].mode, "foreground");
-  assert.equal(returns[0].completion_observable, true);
-  assert.equal(returns[1].mode, "unknown");
-  assert.equal(returns[1].completion_observable, false);
+test("the older task spelling is still recognised as a dispatch", async t => {
+  const { handlers, path } = await fixture(t);
+  await before(handlers, "a", { subagent_type: "tellico-worker-0", task_id: "ses_x" }, "task");
+  await after(handlers, "a", "task");
+  const start = records(path).find(r => r.event === "dispatch_start");
+  assert.equal(start.worker, "tellico-worker-0");
+  assert.equal(start.resumed, true);
 });
 
 test("trace contains metadata only and isolates identical call IDs across sessions", async t => {
-  const { hooks, path } = await fixture(t);
+  const { handlers, path } = await fixture(t);
   const secret = "PRIVATE-COMMAND-AND-PROMPT";
-  await before(hooks, "same", { command: secret, prompt: secret }, "bash", "one");
-  await before(hooks, "same", { command: secret }, "bash", "two");
-  await after(hooks, "same", "bash", "two");
-  await after(hooks, "same", "bash", "one");
+  await before(handlers, "same", { command: secret, prompt: secret }, "shell", "one");
+  await before(handlers, "same", { command: secret }, "shell", "two");
+  await after(handlers, "same", "shell", "two");
+  await after(handlers, "same", "shell", "one");
   assert.doesNotMatch(readFileSync(path, "utf8"), new RegExp(secret));
   const returns = records(path).filter(r => r.event === "tool_return");
   assert.deepEqual(returns.map(r => r.session), ["two", "one"]);
@@ -118,12 +112,13 @@ test("trace contains metadata only and isolates identical call IDs across sessio
 });
 
 test("disabled trace writes nothing; malformed hook arguments are harmless", async t => {
-  const { hooks, dir } = await fixture(t, false, false);
-  await hooks["tool.execute.before"]();
-  await hooks["tool.execute.after"]();
-  await hooks["experimental.chat.system.transform"]();
-  await before(hooks, "a", {}, "read");
-  await after(hooks, "a", "read");
+  const { handlers, dir } = await fixture(t, false);
+  await handlers["execute.before"]();
+  await handlers["execute.after"]();
+  await handlers.context();
+  await handlers.context({ sessionID: "x" });
+  await before(handlers, "a", {}, "read");
+  await after(handlers, "a", "read");
   assert.throws(() => statSync(join(dir, "trace.jsonl")), { code: "ENOENT" });
 });
 
@@ -132,33 +127,19 @@ test("trace failures and symlinks never fail tools or alter a symlink target", a
   const target = join(dir, "untouched");
   writeFileSync(target, "original");
   symlinkSync(target, path);
-  const hooks = await DispatchBalancePlugin();
-  await before(hooks, "a", {}, "read");
-  await after(hooks, "a", "read");
+  const { handlers } = await load();
+  await before(handlers, "a", {}, "read");
+  await after(handlers, "a", "read");
   assert.equal(readFileSync(target, "utf8"), "original");
   process.env.TELLICO_AGENT_TRACE = join(dir, "missing-parent", "trace");
-  const failed = await DispatchBalancePlugin();
-  await before(failed, "b", {}, "read");
-  await after(failed, "b", "read");
+  const failed = await load();
+  await before(failed.handlers, "b", {}, "read");
+  await after(failed.handlers, "b", "read");
 });
 
-test("OpenCode 2 adapter handles renamed tools, system parts and disposal", async t => {
-  const { path } = await fixture(t, true);
-  const handlers = {};
-  let disposed = 0;
-  const register = async (name, fn) => {
-    handlers[name] = fn;
-    return { dispose() { disposed++; } };
-  };
-  const dispose = await plugin.setup({ tool: { hook: register }, session: { hook: register } });
-  await handlers["execute.before"]({ sessionID: "v2", id: "a", tool: "subagent",
-    input: { agent: "tellico-worker-1", background: true } });
-  await handlers["execute.after"]({ sessionID: "v2", id: "a", tool: "subagent" });
-  const request = { sessionID: "v2", system: [] };
-  await handlers.context(request);
-  assert.equal(request.system[0].type, "text");
-  assert.match(request.system[0].text, /background is enabled/);
-  assert.equal(records(path).at(-1).completion_observable, false);
+test("the default export is OpenCode 2's { id, setup } and disposal releases every hook", async t => {
+  assert.deepEqual(Object.keys(plugin).sort(), ["id", "setup"]);
+  const { dispose, disposed } = await fixture(t);
   await dispose();
-  assert.equal(disposed, 3);
+  assert.equal(disposed(), 3);
 });

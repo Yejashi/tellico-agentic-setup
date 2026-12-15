@@ -591,11 +591,48 @@ tellico_bin_on_path() {
 # probe for it rather than assuming either shape.
 # TELLICO_OPENCODE_STANDALONE=0 or 1 overrides the probe.
 # OpenCode's major version, or nothing when it cannot be read. 1.x prints a
-# bare "1.18.30"; 2.x prints "opencode v2.0.26".
+# bare "1.18.30"; 2.x prints "opencode v2.5.0". This setup is OpenCode 2 only,
+# and the launcher and remote installer use this to refuse OpenCode 1.
 tellico_opencode_major() {
   opencode --version 2>/dev/null |
     sed -n 's/^[^0-9]*\([0-9][0-9]*\)\..*/\1/p' |
     head -n 1
+}
+
+# OpenCode's full version (2.5.0), or nothing when it cannot be read.
+tellico_opencode_version() {
+  opencode --version 2>/dev/null |
+    sed -n 's/^[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' |
+    head -n 1
+}
+
+# The oldest OpenCode this setup is verified against. Its plugins, launcher
+# and config rely on behaviour measured on 2.5.0: subagents always running in
+# the background, a per-launch agent variant applying only beside its model,
+# and the quiet model taking every title and compaction request.
+TELLICO_OPENCODE_MIN=2.5.0
+
+# Whether the installed OpenCode is new enough: 0 when it is at least
+# TELLICO_OPENCODE_MIN, 1 when it is an older 2.x or its version cannot be
+# read (a warning: it may still work), 2 for OpenCode 1, which cannot run this
+# setup at all. Prints the version found, or nothing, on stdout.
+tellico_check_opencode_version() {
+  tellico_oc_version=$(tellico_opencode_version)
+  printf '%s\n' "$tellico_oc_version"
+  [ -n "$tellico_oc_version" ] || return 1
+  tellico_oc_major=${tellico_oc_version%%.*}
+  tellico_oc_rest=${tellico_oc_version#*.}
+  tellico_oc_minor=${tellico_oc_rest%%.*}
+  tellico_min_major=${TELLICO_OPENCODE_MIN%%.*}
+  tellico_min_rest=${TELLICO_OPENCODE_MIN#*.}
+  tellico_min_minor=${tellico_min_rest%%.*}
+  if [ "$tellico_oc_major" -lt 2 ]; then
+    return 2
+  fi
+  if [ "$tellico_oc_major" -gt "$tellico_min_major" ]; then
+    return 0
+  fi
+  [ "$tellico_oc_minor" -ge "$tellico_min_minor" ]
 }
 
 # OpenCode 2's CLI config overlay that adds one TUI plugin directory to the
@@ -760,7 +797,7 @@ tellico_check_hermes() {
     tellico_hermes_ok=false
   fi
 
-  # Summaries must not think -- the rule plugins/compaction-guard/ enforces
+  # Summaries must not think -- the rule the no-thinking quiet model enforces
   # under OpenCode. Hermes only honours it when the compression route names a
   # provider and a model as well as the effort, so losing any of the three
   # silently puts reasoning back into every compaction.
@@ -939,8 +976,6 @@ plugins/secret-guard/index.js
 plugins/secret-guard/package.json
 plugins/dispatch-balance/index.js
 plugins/dispatch-balance/package.json
-plugins/compaction-guard/index.js
-plugins/compaction-guard/package.json
 plugins/disk-guard/index.js
 plugins/disk-guard/package.json
 plugins/remote-control/index.js
@@ -956,7 +991,6 @@ pi/extensions/secret-guard/index.js
 pi/extensions/secret-guard/package.json
 crush/hooks/secret-guard.sh
 crush/hooks/fetch-guard.sh
-plugins/tui/subagent-watch.js
 plugins/tui-v2/subagents/tui.js
 plugins/tui-v2/subagents/package.json'
 
@@ -1014,19 +1048,6 @@ EOF
     if ! tellico_config_fingerprint "$tellico_drift_repo/config/opencode.json" |
       cmp -s - "$tellico_drift_tmp"; then
       tellico_drifted="$tellico_drifted opencode.json"
-    fi
-    rm -f "$tellico_drift_tmp"
-  fi
-
-  if [ ! -r "$tellico_drift_config/tui.json" ]; then
-    tellico_drift_absent="$tellico_drift_absent tui.json"
-  else
-    tellico_drift_tmp="${TMPDIR:-/tmp}/tellico-drift.$$"
-    tellico_config_fingerprint "$tellico_drift_config/tui.json" \
-      >"$tellico_drift_tmp"
-    if ! tellico_config_fingerprint "$tellico_drift_repo/config/tui.json" |
-      cmp -s - "$tellico_drift_tmp"; then
-      tellico_drifted="$tellico_drifted tui.json"
     fi
     rm -f "$tellico_drift_tmp"
   fi

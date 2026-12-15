@@ -115,6 +115,29 @@ else
   tellico_status_line tools OK "$(echo "$doctor_commands" | tr ' ' ',' | sed 's/,/, /g')"
 fi
 
+# This setup is OpenCode 2 only and verified on $TELLICO_OPENCODE_MIN. OpenCode
+# 1 cannot run it: it ignores most of the launcher's runtime config without a
+# word. An older 2.x, or a version that cannot be read, is a warning.
+opencode_failed=false
+if command -v opencode >/dev/null 2>&1; then
+  opencode_version_rc=0
+  opencode_version=$(tellico_check_opencode_version) || opencode_version_rc=$?
+  case $opencode_version_rc in
+    0) tellico_status_line opencode OK "$opencode_version" ;;
+    2)
+      tellico_status_line opencode FAIL "$opencode_version is OpenCode 1; $TELLICO_OPENCODE_MIN or newer is required"
+      opencode_failed=true
+      ;;
+    *)
+      if [ -n "$opencode_version" ]; then
+        tellico_status_line opencode WARN "$opencode_version is older than $TELLICO_OPENCODE_MIN, the version this setup is verified on"
+      else
+        tellico_status_line opencode WARN "cannot read the version; $TELLICO_OPENCODE_MIN or newer is required"
+      fi
+      ;;
+  esac
+fi
+
 # pi is the second harness and is optional: a device that only uses OpenCode is
 # correctly installed without it, so its absence is reported rather than
 # failed. install.sh writes the pi agent directory either way.
@@ -269,6 +292,18 @@ Next step: $config_dir/opencode.json does not declare both node providers.
 Reinstall it from a clean checkout:
 
     ./install.sh
+
+EOF
+  status=1
+fi
+
+if [ "$opencode_failed" = true ]; then
+  cat <<EOF
+
+Next step: this setup needs OpenCode $TELLICO_OPENCODE_MIN or newer, and OpenCode 1
+cannot run it. Upgrade OpenCode:
+
+    opencode upgrade --major
 
 EOF
   status=1

@@ -61,51 +61,49 @@ dependency, would mean a toolchain on every client device. They must also never
 throw except where a throw is the point: a bug in a plugin that runs on every
 tool call would break every session.
 
-The server plugins must load under both OpenCode 1 and OpenCode 2, which
-differ in three ways that each silently disable a plugin. OpenCode 2 refuses a
-bare file ("configured plugin path must be a directory"), so each plugin is a
-directory, `plugins/<name>/index.js` plus a `package.json`, which OpenCode 1
-also accepts. OpenCode 1 reads `server` from the default export and OpenCode 2
-reads `setup`, so the default export carries both: `{ id, server, setup }`,
-with the logic shared and only the wiring duplicated. And OpenCode 2 renamed
-the tools and arguments the plugins key on: `bash` is `shell`, `task` is
-`subagent` with `agent` instead of `subagent_type`, and `read` takes `path`
-instead of `filePath`; check both spellings. In `setup`, hooks register on the
-context (`context.tool.hook("execute.before", fn)`,
+This setup is OpenCode 2 only, and is verified against 2.5.0
+(`TELLICO_OPENCODE_MIN` in `lib/checks.sh`). `opencode-tellico` refuses
+OpenCode 1, which would ignore most of its runtime config without a word, and
+`./doctor.sh` fails on it and warns on an older 2.x. Do not add OpenCode 1
+code paths back.
+
+Each server plugin is a directory, `plugins/<name>/index.js` plus a
+`package.json`: OpenCode 2 refuses a bare file ("configured plugin path must
+be a directory"). The default export is `{ id, setup }`; 2.5.0 calls `setup`
+and never a `server` export (probed 2026-12-15). Hooks register on the
+context (`context.tool.hook("execute.before", fn)`, `"execute.after"`,
 `context.session.hook("context", fn)` for system lines as
-`{ type: "text", text }`), a throw in `execute.before` still blocks the call,
-and the returned function disposes the registrations. Both formats were
-verified against 1.18.30 and 2.0.26 on 2026-10-09; `/plugins` is not a
-command in either, so check a server plugin by its effect, not a listing.
+`{ type: "text", text }`), a throw in `execute.before` blocks the call with
+its message shown to the model, and `setup`'s returned function disposes the
+registrations. An `execute.before` event is `{ sessionID, id, tool, input }`.
+The tools the plugins key on are `shell`, `subagent` (arguments `agent` and
+`sessionID` to resume) and `read` (argument `path`). The guards
+deliberately also accept the older spellings `bash`, `task`/`subagent_type`/
+`task_id` and `filePath`: 2.5.0 carries a legacy-argument normalizer, and
+whether a hook sees arguments before or after it is unverified, so dropping
+an old spelling from a security guard could open a hole. `/plugins` is not a
+command, so check a server plugin by its effect, not a listing.
 
-`plugins/tui/` holds TUI plugins, which may also import `solid-js` and
-`@opentui/solid`: OpenCode's runtime maps those specifiers to its own bundled
-copies, so they still need no install. They are listed in `config/tui.json`,
-not `config/opencode.json`, and `bin/opencode-tellico` points
-`OPENCODE_TUI_CONFIG` at the installed copy, which OpenCode merges over the
-user's own `tui.json` -- on OpenCode 1 only, since the vendored panel is
-written against OpenCode 1's TUI API (`{ id, tui }`) and has no OpenCode 2
-release. `subagent-watch.js` is vendored verbatim from
-`opencode-subagent-watch` (MIT) so that it is pinned and needs no network at
-startup: upgrade it by replacing everything below its header, never by
-editing it in place. It lists child sessions in the sidebar, since background
-workers otherwise scroll out of view while the lead keeps talking.
-
-OpenCode 2 gets `plugins/tui-v2/subagents/tui.js` instead, our own small port
-of the same panel: a row per subagent with its status, and a click opens that
-subagent's session. OpenCode 2 loads TUI plugins from the `plugins` list of
-its CLI config (`~/.config/opencode/cli.json`), never from `tui.json`, so the
-launcher passes it in `OPENCODE_CLI_CONFIG_CONTENT`. That overlay *replaces*
-arrays rather than merging them, so `tellico_cli_plugin_overlay` copies the
-user's own list in first (reading cli.json as JSONC) and prints nothing when
-it cannot, in which case the panel is skipped rather than the user's plugins
-dropped. A TUI plugin there is a directory whose `tui.js` default-exports
-`{ id, setup(context) }`; `context.ui.slot({ append: "sidebar.content",
-render })` places it, `context.data.session` (`family`, `status`, `get`) is
-reactive so no polling is needed, and `context.ui.router.navigate({ type:
-"session", sessionID })` opens a session. Verified 2026-10-09 in a real 2.0.26
-TUI under tmux: the row showed a running worker, and clicking it opened the
-worker's session. OpenCode 2 hides the sidebar by default; `ctrl+x b` shows it.
+`plugins/tui-v2/subagents/tui.js` is the sidebar panel: a row per subagent
+with its status, and a click opens that subagent's session, since background
+workers otherwise scroll out of view while the lead keeps talking. It may also
+import `solid-js` and `@opentui/solid`: OpenCode's runtime maps those
+specifiers to its own bundled copies, so it still needs no install. OpenCode 2
+loads TUI plugins from the `plugins` list of its CLI config
+(`~/.config/opencode/cli.json`), so the launcher passes it in
+`OPENCODE_CLI_CONFIG_CONTENT`. That overlay *replaces* arrays rather than
+merging them, so `tellico_cli_plugin_overlay` copies the user's own list in
+first (reading cli.json as JSONC) and prints nothing when it cannot, in which
+case the panel is skipped rather than the user's plugins dropped. A TUI plugin
+there is a directory whose `tui.js` default-exports `{ id, setup(context) }`;
+`context.ui.slot({ append: "sidebar.content", render })` places it,
+`context.data.session` (`family`, `status`, `get`) is reactive so no
+polling is needed, and `context.ui.router.navigate({ type: "session",
+sessionID })` opens a session. Verified 2026-10-09 in a real 2.0.26 TUI under
+tmux: the row showed a running worker, and clicking it opened the worker's
+session; not yet rechecked on 2.5.0. OpenCode 2 hides the sidebar by default;
+`ctrl+x b` shows it. Nothing binds `variant.list` any more (2.5.0's default
+is none); it is reachable from the command palette.
 
 `gateway/tellico_gateway.py` is standard library only. Adding a dependency to
 it means a virtualenv on every gateway host, so do not. It never runs on the
@@ -119,8 +117,8 @@ that way and never inline a key into JSON or a unit file.
 `config/opencode.json`, `pi/`, `crush/`, `hermes/`, `prompts/*.md` and the
 `plugins/` files are templates.
 Every harness reads the installed copies under `~/.config/tellico-qwen/`.
-`config/opencode.json`, `config/tui.json`, `pi/models.json` and
-`hermes/config.yaml` are substituted rather than copied, by
+`config/opencode.json`, `pi/models.json` and `hermes/config.yaml` are
+substituted rather than copied, by
 `tellico_render_config`: `__TELLICO_BASE_URL_0__` and
 `__TELLICO_BASE_URL_1__` become loopback tunnel ports or gateway node paths
 depending on the mode, `__TELLICO_PLUGIN_DIR__` becomes the installed plugin
@@ -152,8 +150,10 @@ per GPU: 15,960 measured (`tellico-v100` `results/ctx168`), and each further
 1k per slot costs ~18 MiB. Do not raise it without repeating that test.
 
 `limit.input` must be set to the same number, and carries `compaction.reserved`
-with it. OpenCode decides when to compact in `vn()`:
-`limit.input ? limit.input - reserved : context - min(limit.output, 32000)`.
+with it. OpenCode decides when to compact as
+`limit.input ? limit.input - reserved : context - min(limit.output, 32000)`
+(read from an earlier 2.x build; not re-verified on 2.5.0, and it matters only
+with `--no-magic-context`, since Magic Context turns native compaction off).
 With `limit.input` absent, `reserved` is read and then thrown away, and the
 buffer is silently whatever `limit.output` happens to be -- so lowering
 `limit.output` to bound a runaway would *raise* the compaction threshold and
@@ -226,49 +226,50 @@ all of them.
   itself; delegate substantial independent units only when it helps finish
   correctly. Keep exact write scopes and one shared build/Git owner. Idle
   workers are acceptable. Optimize verified completion time, not occupied slots.
-- Dispatch is foreground by default (since 2026-10-14): a tool-call batch
-  blocks the lead until every worker in it has reported. Background dispatch
-  (`TELLICO_BACKGROUND_SUBAGENTS=1`, interactive only) permits overlap, but
-  in practice the leads mishandled it -- reports still owed, notifications
-  arriving mid-turn, the shared status file racing commits -- and that
-  bookkeeping is what a lead was dithering over when it looped. Foreground
-  also frees the lead's slot while workers run. Do not turn background back
-  on by default without evidence the model now copes. The launcher explicitly
-  sets the upstream flag true/false, including false for `opencode run`, so
-  inherited environment cannot override the chosen mode. The plugin adds
-  mode-specific instructions. Background notification delivery itself works:
-  verified on 2.0.26 on 2026-10-13 over `opencode-tellico serve`, the
-  worker's completion arrived as a synthetic inbox item and the lead resumed.
+- Subagents always run in the background on OpenCode 2.5 (measured
+  2026-12-15): the subagent call returns at once with a sessionID, and the
+  worker's report arrives later as a `<background-result>` user message that
+  wakes the lead -- in the TUI, in `serve` and in `opencode run`, which waits
+  for the report and runs another lead turn. There is no foreground mode:
+  `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` no longer exists in the binary,
+  and the launcher's old `TELLICO_BACKGROUND_SUBAGENTS` switch is gone with
+  it. Earlier releases blocked a tool-call batch until every worker reported,
+  and Tellico chose that on 2026-10-14 because leads mishandled background
+  bookkeeping (reports still owed, notifications mid-turn, the status file
+  racing commits, one lead looping over it); that risk is back by necessity,
+  so `prompts/orchestrate.md` and `plugins/dispatch-balance` tell the lead
+  that a dispatch return is an acknowledgement, to keep every sessionID until
+  its report lands, and to end a turn naming what it waits for rather than
+  polling.
 - The lead and same-numbered worker share a node. Prefer the far worker while
   the lead is generating, but other users may occupy either server. Current
   measurements show aggregate gains for two requests on the 2026-10-11 engine;
   do not claim all sharing halves speed or that an untracked node is idle.
-- Consecutive work in one subsystem may resume a worker using the returned
-  session ID if supported (`task_id` on OpenCode 1). Use a fresh session for
-  unrelated work or stale/crowded context; continuity is not a cache guarantee.
-- `plugins/dispatch-balance` no longer nudges serial dispatch or unequal task
-  sizes. Only known overlapping foreground calls to the same worker receive
-  one scope/placement nudge. Background/unknown calls are excluded because
-  execute-after may be dispatch return rather than worker completion. Optional
-  `TELLICO_AGENT_TRACE` writes metadata-only tool/dispatch timing to an absolute
-  JSONL path; no prompts, arguments or outputs. It is not model timing, real
-  node occupancy, or proof of task success. Trace failures never fail work.
+- Consecutive work in one subsystem may resume a worker by passing the
+  `sessionID` its dispatch returned. Use a fresh session for unrelated work
+  or stale/crowded context; continuity is not a cache guarantee.
+- `plugins/dispatch-balance` adds one fixed system line describing
+  background dispatch -- the same text on every request, so the system prompt
+  stays cacheable -- and never nudges serial dispatch, unequal task sizes or
+  idle workers. Optional `TELLICO_AGENT_TRACE` writes metadata-only
+  tool/dispatch timing to an absolute JSONL path; no prompts, arguments or
+  outputs. A dispatch's duration is its acknowledgement, not the worker's run
+  (`completion_observable: false`). It is not model timing, real node
+  occupancy, or proof of task success. Trace failures never fail work.
 - Web search is OpenCode's own `websearch` tool, not an MCP server: an MCP
   server's tool schemas cost tokens on every turn of every agent, and its
-  extract tool duplicates `webfetch`. OpenCode 2 reads the provider from a
+  extract tool duplicates `webfetch`. OpenCode reads the provider from a
   `websearch` config key, which `bin/opencode-tellico` sets from
-  `TELLICO_WEBSEARCH` (default `tavily`, keyless; `off` removes the tool).
-  Leaving the key unset makes the first search ask the user, which a
-  background worker waits on for a minute and then cancels. OpenCode 1 has
-  only Exa and Parallel, enabled by `OPENCODE_ENABLE_EXA` /
-  `OPENCODE_ENABLE_PARALLEL` rather than config; the launcher sets the key only
-  on OpenCode 2 because OpenCode 1 was never shown to accept it. Results go
-  through the `tool_output` cap like any tool: a Tavily search measured
-  2,830 tokens raw and was truncated to 8 KiB. Both primaries and workers can
-  search; use targeted results and delegate large independent investigations
-  when useful. Verified on 2.0.26 on 2026-10-10 with a real
-  `build-tellico-0` run (`provider: tavily`, no prompt); the OpenCode 1 path
-  was read from the 1.18.30 binary, not run.
+  `TELLICO_WEBSEARCH` (default `tavily`, keyless; `off` sets the key to
+  `false`, which removes the tool). Leaving the key unset makes the first
+  search open a provider form (Exa, Firecrawl, Parallel, Tavily, TinyFish on
+  2.5.0) and the call waits on it, which a worker or a headless server never
+  answers. Results go through the `tool_output` cap like any tool: a Tavily
+  search measured 2,830 tokens raw and was truncated to 8 KiB. Both primaries
+  and workers can search; use targeted results and delegate large independent
+  investigations when useful. Verified on 2.5.0 on 2026-12-15 (`tavily`
+  returned results with no prompt, `false` removed the tool); `exa`,
+  `parallel` and `random` are accepted by the launcher but not verified.
 - Thinking level is a model *variant*, not a model or an agent. The four
   variants in `config/opencode.json` (`off`, `low`, `medium`, `xhigh`) are the
   only values the Qwen3.8 template accepts -- it raises `Unexpected reasoning
@@ -281,46 +282,47 @@ all of them.
   `config/opencode.json`, so that is the default without relying on the
   cluster's `--reasoning-effort medium` server flag. The workers think at
   xhigh (the user's choice, 2026-11-14) and deliberately declare **no**
-  installed variant. Measured on 2.2.5 (recording endpoints, a stand-in
-  lead dispatching a worker): an installed agent variant is applied to that
-  agent's sessions and outranks the per-launch provider `extraBody`, while
-  a per-launch agent `variant` is dropped ("omitted unsupported legacy model
-  variant"). With an installed `xhigh`, `--think low` and
-  `TELLICO_WORKER_THINK=low` never reached a dispatched worker; with none,
-  the launcher's per-launch worker-provider `extraBody` carries the level
-  (default xhigh) and both settings work. A `run --agent tellico-worker-N`
-  gets `--model tellico-N-worker/<model>#<level>` instead, which also keeps
-  it on the worker provider and its `X-Tellico-Role: worker` header (the
-  launcher's own `--model` used to send it to the lead provider). OpenCode
-  also remembers a variant picked per model (state `model.json`), and that
-  wins too. The agent variants written per launch remain for OpenCode 1. The
-  three overhead agents
-  instead pin `enable_thinking: false` (see `plugins/` below). Narrower scopes
-  override it in order: `--think` sets the variant per agent at runtime, the
-  `/think-*` commands set it per request, and OpenCode's own `variant.cycle`
-  (`ctrl+t`) and `variant.list` (bound to `<leader>t` in `config/tui.json`)
-  change the session's -- which is the lead's only, because a worker's variant
-  comes from its agent config at dispatch. `config/tui.json` is the keybind
-  channel: `keybinds` is a TUI-config key, and `opencode.json` has no such
-  key at all.
-  **OpenCode 2 needs `extraBody`.** 2.0.26 turns a v1-style options or
-  variant object into `settings`, which the openai-compatible route never
-  sends; only an `extraBody` key becomes request JSON (`qE` in the binary,
-  confirmed with a logging proxy on 2026-10-13). So every variant and the
-  model's `options` carry `extraBody` beside the v1 keys: OpenCode 1 sends
-  the keys, OpenCode 2 sends `extraBody`, and llama-server ignores whichever
-  it does not use (tested). Three more things measured on 2.0.26 shape the
-  rest: an agent's `variant` is not applied when a session opens, a session's
-  variant is applied to every request in it -- title, summary and compaction
-  included -- and a per-launch config can *add* a key to a model's
-  `extraBody` but not replace one; nested objects merge key by key. Hence:
-  the model-level `chat_template_kwargs` holds only `preserve_thinking`, never
-  `enable_thinking` or `reasoning_effort` (the server default, medium,
-  applies), `--think` adds those per launch on OpenCode 2, a session variant (`ctrl+t`, `/think-*`,
-  the VS Code picker) still wins over that, and the overhead agents use a
-  `qwen3.8-27b-gsq-iq3s-quiet` twin with thinking hard-off and no variants
-  (OpenCode 2 only; OpenCode 1 keeps `compaction-guard`). Each fact has a
-  test in `tests/launcher.test.mjs`. The server also defaults `--temp 0.6`
+  installed variant. Measured on 2.5.0 (recording endpoints, 2026-12-15):
+  an installed agent variant is applied when that agent's session opens and
+  outranks the per-launch provider `extraBody`; a per-launch agent
+  `variant` is dropped *unless the same entry also names the agent's
+  `model`*, and then it wins. So `--think` writes `{ model, variant }` for
+  the four primaries, and the workers' level (default xhigh,
+  `TELLICO_WORKER_THINK`, or `--think`) travels only in the per-launch
+  worker-provider `extraBody`, which an installed worker variant would
+  outrank and pin. `opencode run` gets `--model <provider>/<model>#<level>`:
+  a `--model` without `#variant` drops the agent's variant, so a plain run
+  reached the server with no level at all. A `run --agent tellico-worker-N`
+  gets `--model tellico-N-worker/<model>#<level>`, which also keeps it on the
+  worker provider and its `X-Tellico-Role: worker` header. OpenCode also
+  remembers a variant picked per model (state `model.json`), and that wins
+  too. Narrower scopes override in order: `--think` per launch, the
+  `/think-*` commands per request, and OpenCode's own `variant.cycle`
+  (`ctrl+t`) and `variant.list` (command palette) change the session's --
+  which is the lead's only, because a worker's level comes from its provider
+  at dispatch.
+  **Only `extraBody` is sent.** OpenCode 2 turns any other key in a model's
+  `options` or a variant into an AI SDK setting, which the openai-compatible
+  route never sends; only an `extraBody` key becomes request JSON (confirmed
+  with a logging proxy on 2.0.26). So every model `options` and every variant
+  in `config/opencode.json` holds `extraBody` and nothing else (a test
+  enforces it). Agent-level `temperature` and `top_p` are native agent
+  fields and stay. Two more facts shape the rest: a session's variant is
+  applied to every request in it, and a per-launch config can *add* a key to
+  a model's `extraBody` but not replace one; nested objects merge key by key
+  (both measured on 2.0.26). Hence: the model-level `chat_template_kwargs`
+  holds only `preserve_thinking`, never `enable_thinking` or
+  `reasoning_effort` (the server default, medium, applies), `--think` adds
+  those per launch, a session variant (`ctrl+t`, `/think-*`, the VS Code
+  picker) still wins over that, and the overhead agents (title, summary,
+  compaction, `small_model`) run on a `qwen3.8-27b-gsq-iq3s-quiet` twin with
+  thinking hard-off and **no variants**. That twin is the whole mechanism --
+  there is no plugin for it -- and it must keep having no variants: 2.5.0
+  asks for effort `low` on small-model calls and maps it to a model's own
+  `low` variant when one exists, which turns thinking on. Title and
+  compaction requests were measured on it on 2.5.0 (`enable_thinking: false`,
+  `stop: ["</think>"]`); summary was not exercised. Each fact has a test in
+  `tests/launcher.test.mjs`. The server also defaults `--temp 0.6`
   (qwen38-cluster 03a9d46), so sampling holds for any client.
   **No-thinking replies stop at `</think>`.** With thinking off this model
   sometimes writes its answer, then a `</think>` it never opened, then the
@@ -346,9 +348,8 @@ all of them.
   `tellico-vscode` extension, which spawns it per window with a random
   `OPENCODE_PASSWORD` and port. Plain `opencode serve` is already private
   (only `--service` registers the shared one), so it gets no `--standalone`,
-  which `serve` rejects. It follows the launcher's dispatch default
-  (foreground), and background can be turned on there as in the TUI. Keep Tellico logic in
-  the launcher, not in the extension, so the two cannot drift.
+  which `serve` rejects. Keep Tellico logic in the launcher, not in the
+  extension, so the two cannot drift.
 - `lib/checks.sh` holds shared validation used by both `install.sh` and
   `doctor.sh`. Add checks there, not in one caller. `tellico_base_url` and
   `tellico_render_config` live there for the same reason: they are the only
@@ -369,18 +370,12 @@ all of them.
   `edit`, `bash`, `webfetch`, `doom_loop` and `external_directory` but has no
   pattern gate for `read` at all, and both workers run `"*": "allow"`, so
   without it a credential can reach a worker report and from there the lead's
-  context and `.agent/PLANS.md`. `dispatch-balance` supplies dispatch-mode
-  guidance, detects duplicate foreground worker calls and traces metadata;
-  it never requires work merely to occupy a server. `compaction-guard`
-  forces `enable_thinking: false` on the three native overhead agents
-  (compaction, summary, title): `agent.compaction.options` in the config says
-  the same thing, but a model variant is merged *after* agent options and
-  compaction inherits the variant of the user message that triggered it, so
-  under `--think xhigh` the config alone loses and `chat.params` -- the last
-  hook before the request leaves, and the only one carrying the agent name --
-  is the only place that wins; it is the one plugin here with no OpenCode 2
-  half, because that release has no verified counterpart to `chat.params`, so
-  there the config entry is the whole of it. All three are allowlist-first
+  context and `.agent/PLANS.md`. `dispatch-balance` supplies the dispatch
+  guidance and traces metadata; it never requires work merely to occupy a
+  server. Keeping the overhead agents (compaction, summary, title) from
+  thinking is not a plugin's job: they run on the quiet model (see the
+  thinking bullet above); agent-level `options` for them would never be sent.
+  All are allowlist-first
   like every check here: a form they cannot recognise is allowed through rather
   than guessed at. They are registered through `__TELLICO_PLUGIN_DIR__` in
   `config/opencode.json`, substituted to an absolute path at install time
@@ -473,7 +468,15 @@ all of them.
   that provider's whole catalogue in every model picker (2.2.5), so never
   write one for a provider the device has no credential for; and a
   session's own permission rules (t3code's full-access `*: allow`) beat an
-  agent's deny (2.2.5, 2026-11-14).
+  agent's deny (2.2.5, 2026-11-14; still so on 2.5.0). Without session rules,
+  2.5.0 removes a denied tool from the list the model sees (`edit: deny`
+  drops `edit` and `write`; `task: deny` drops `subagent`) rather than
+  listing it and refusing at call time as earlier 2.x did. The permission
+  keys in `config/opencode.json` keep the older names `task` and `bash`:
+  2.5.0 maps them to `subagent` and `shell` (a build lead has no subagent
+  tool, and `shell` runs under `bash: allow`, both measured), while the new
+  names as permission keys were never tested -- check by effect before
+  renaming them.
 - Magic Context is on by default in `opencode-tellico` and `pi-tellico`;
   `--no-magic-context` (or `TELLICO_MAGIC_CONTEXT=0`) turns it off for
   OpenCode. The launcher names `@cortexkit/opencode-magic-context` at a
@@ -481,12 +484,13 @@ all of them.
   that switch can leave it out: the package comes from npm, which OpenCode
   fetches itself, and the switch is how to start without the network. Name
   only that package there. A runtime `plugin` list is
-  *appended* to the installed file's list, and a plugin named in both loads
-  twice -- measured on 2.0.26 with probe plugins whose server hook wrote a
-  marker. Its historian is a hidden child session that holds a cluster slot,
+  *appended* to the installed file's list, and on 2.0.26 a plugin named in
+  both loaded twice (probe plugins whose hook wrote a marker). 2.5.0 loads a
+  local plugin named in both once (re-probed 2026-12-15); an npm package
+  named twice is untested, so still name only that package. Its historian is a hidden child session that holds a cluster slot,
   so `config/magic-context.jsonc` routes it through a worker provider with
-  `variant: off`; `compaction-guard` does not cover it because it keys on
-  OpenCode's own agent names. The plugin reads only
+  `variant: off`; the quiet model does not cover it because the launcher
+  assigns that only to OpenCode's own overhead agents. The plugin reads only
   `$XDG_CONFIG_HOME/cortexkit/magic-context.jsonc`, so `install.sh` links
   that path to the installed copy and never overwrites a user's own file
   there; `doctor.sh` reports which is in use. With it on, OpenCode's
@@ -580,8 +584,7 @@ all of them.
   level cannot vary per model on one provider; `tellico-N` carries the
   session's level and `tellico-N-quiet` has thinking off and holds the
   *small model* slot, which Crush uses for titles and auto-summarize. That is
-  the same rule `plugins/compaction-guard/` enforces under OpenCode, expressed
-  declaratively instead.
+  the same rule the quiet model enforces under OpenCode.
 - The Crush models are deliberately not `--can-reason`. Crush's own
   `--reasoning-effort` accepts `low`, `medium` and `high`; the Qwen3.8 template
   accepts `low`, `medium` and `xhigh` and raises `Unexpected reasoning effort`
@@ -719,8 +722,8 @@ all of them.
   a post-turn micro-compaction pass, then a full summary. It bounds the
   summary's INPUT at 160,000 chars and never sets `max_tokens` on the call --
   `agent/context_compressor.py` says "NEVER add a max_tokens wire cap on the
-  summary call" -- so the OpenCode truncation `plugins/compaction-guard/`
-  exists for cannot recur the same way. Do not "fix" that by adding a cap.
+  summary call" -- so the OpenCode truncation the quiet model exists to
+  prevent cannot recur the same way. Do not "fix" that by adding a cap.
 - Summaries are still pinned thinking-off, for throughput rather than
   truncation: the compressor passes no reasoning config, an empty
   `reasoning_effort` sends nothing, and the Qwen3.8 template's default is

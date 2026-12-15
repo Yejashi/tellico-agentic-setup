@@ -118,8 +118,8 @@ agent:
 auxiliary:
   # Compaction summaries must not think. Under OpenCode this repository already
   # paid for that once -- a summary that spends its budget reasoning comes back
-  # truncated -- which is what plugins/compaction-guard/ and Crush's -quiet
-  # providers exist for. Hermes is less exposed, because it bounds the summary's
+  # truncated -- which is what OpenCode's no-thinking quiet model and Crush's
+  # -quiet providers exist for. Hermes is less exposed, because it bounds the summary's
   # INPUT (160k chars, head and tail kept) and never puts a max_tokens cap on
   # the call, so a long summary is not cut off. But the compressor passes no
   # reasoning config of its own and an empty reasoning_effort sends nothing at

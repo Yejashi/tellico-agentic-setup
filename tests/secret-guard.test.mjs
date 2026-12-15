@@ -14,10 +14,14 @@ test("OpenCode's credential store is blocked for read and shell alike", async t 
   const auth = join(dir, "share/opencode/auth.json");
   mkdirSync(join(dir, "share/opencode"), { recursive: true });
   writeFileSync(auth, "{}");
-  const hooks = await guard.server();
-  const before = (tool, args) => hooks["tool.execute.before"]({ tool }, { args });
+  let handler;
+  await guard.setup({ tool: { hook: async (name, fn) => { handler = fn; return { dispose() {} }; } } });
+  const before = async (tool, input) => handler({ tool, input });
   await assert.rejects(before("read", { filePath: auth }), /credential store/);
   await assert.rejects(before("bash", { command: `cat ${auth}` }), /credential store/);
+  // The current spellings, shell and path, as well as the older ones.
+  await assert.rejects(before("read", { path: auth }), /credential store/);
+  await assert.rejects(before("shell", { command: `cat ${auth}` }), /credential store/);
   // Since 2.x the sign-ins live in its database.
   const db = join(dir, "share/opencode/opencode.db");
   writeFileSync(db, "");
@@ -27,4 +31,8 @@ test("OpenCode's credential store is blocked for read and shell alike", async t 
   await assert.rejects(before("bash", { command: `sqlite3 ${db} "select value from credential"` }), /credential store/);
   await before("read", { filePath: join(dir, "share/opencode/config.json") });
   await before("bash", { command: "grep -rn opencode/auth.json ." });
+});
+
+test("the default export is OpenCode 2's { id, setup }", () => {
+  assert.deepEqual(Object.keys(guard).sort(), ["id", "setup"]);
 });

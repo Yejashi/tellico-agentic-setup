@@ -16,7 +16,7 @@
   // a real request on the cluster and holds a slot while it runs. It goes
   // through a worker provider so the gateway queues it behind every lead, and
   // with thinking off so the summary cannot spend its output budget on
-  // reasoning -- the failure plugins/compaction-guard exists to prevent for
+  // reasoning -- the failure the no-thinking quiet model prevents for
   // OpenCode's own summaries, which this agent is not covered by. Node 1
   // first and node 0 as the fallback: the plugin has one config for every
   // session, so it cannot follow the lead to the far node.

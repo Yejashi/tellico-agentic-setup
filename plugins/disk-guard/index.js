@@ -10,7 +10,7 @@
 //
 // So before a write-type tool runs, this checks the free space on the
 // filesystem that will hold the file, and when there is not enough it blocks
-// the call (a throw in execute.before does that, in both OpenCode 1 and 2)
+// the call (a throw in execute.before does that)
 // with a message that names the cause and the fix. Blocking first also means
 // no empty file is created.
 //
@@ -23,7 +23,8 @@ import { statfsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const FLOOR = 64 * 1024 * 1024;
-// OpenCode 2 renamed some tools; both spellings are listed.
+// Older tool and argument spellings are kept beside the current ones: whether
+// OpenCode normalizes them before this hook runs is unverified.
 const WRITE_TOOLS = new Set(["write", "edit", "multiedit", "patch", "apply_patch"]);
 
 function stringArg(args, name) {
@@ -60,7 +61,7 @@ function human(bytes) {
   return `${Math.max(0, Math.round(bytes / 1024))} KiB`;
 }
 
-// The check both formats share. Throws to block the call.
+// Throws to block the call.
 function guard(tool, args) {
   if (!WRITE_TOOLS.has(tool)) return;
   const path = stringArg(args, "filePath") || stringArg(args, "path") || stringArg(args, "file_path");
@@ -84,16 +85,7 @@ function guard(tool, args) {
   );
 }
 
-// OpenCode 1: a server function that returns hook objects.
-export const DiskGuardPlugin = async () => {
-  return {
-    "tool.execute.before": async (input, output) => {
-      guard((input && input.tool) || "", output && output.args);
-    },
-  };
-};
-
-// OpenCode 2: hooks are registered on the context.
+// Hooks are registered on the context.
 async function setup(context) {
   const registration = await context.tool.hook("execute.before", (event) => {
     guard((event && event.tool) || "", event && event.input);
@@ -103,6 +95,5 @@ async function setup(context) {
 
 export default {
   id: "tellico-disk-guard",
-  server: DiskGuardPlugin,
   setup,
 };

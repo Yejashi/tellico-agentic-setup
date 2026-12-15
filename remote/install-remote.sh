@@ -113,7 +113,7 @@ case $major in
     ;;
   1)
     fail 'OpenCode 1 has no web app, no v2 API and no pairing.' \
-      'The phone client is OpenCode 2 only. Upgrade, then rerun:' \
+      'Tellico requires OpenCode 2. Upgrade, then rerun:' \
       '  opencode upgrade --major'
     ;;
 esac

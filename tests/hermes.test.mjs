@@ -225,7 +225,7 @@ test("the check rejects an overlay that oversubscribes the cluster", (t) => {
 });
 
 test("summaries are pinned non-reasoning on the session's own node", (t) => {
-  // The rule plugins/compaction-guard/ enforces under OpenCode. Hermes only
+  // The rule the no-thinking quiet model enforces under OpenCode. Hermes only
   // certifies the non-reasoning path when provider and model match the route
   // the call resolves to, so all three keys have to be there.
   for (const node of [0, 1]) {

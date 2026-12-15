@@ -10,12 +10,13 @@
 // and from there in the lead's context and possibly in .agent/PLANS.md on
 // disk. A throw in the before-execute hook aborts the call instead.
 //
-// It loads under both OpenCode 1 and 2, whose plugin contracts differ. Both
-// accept a directory with package.json, which is why this is index.js in one;
 // OpenCode 2 refuses a bare file ("configured plugin path must be a
-// directory"). OpenCode 1 reads `server` from the default export and OpenCode
-// 2 reads `setup`, and each ignores the other. OpenCode 2 also renamed bash
-// to shell, and read's filePath to path; both spellings are checked.
+// directory"), which is why this is index.js in a directory with a
+// package.json, and it reads `setup` from the default export. The tools are
+// `shell` and `read` (argument `path`), but the older spellings `bash` and
+// `filePath` are checked too: OpenCode carries a legacy-argument normalizer,
+// and whether this hook sees arguments before or after it is unverified, so
+// dropping them could open a hole while keeping them costs nothing.
 //
 // Allowlist-first, like every other check here: a form this cannot recognise
 // (a shell variable holding the path, say) is allowed through rather than
@@ -103,7 +104,7 @@ function stringArg(args, key) {
   return typeof value === "string" ? value : "";
 }
 
-// The check both formats share. Throws to block the call.
+// Throws to block the call.
 function guard(tool, args) {
   if (tool === "read") {
     const filePath = stringArg(args, "filePath") || stringArg(args, "path");
@@ -130,17 +131,8 @@ function guard(tool, args) {
   }
 }
 
-// OpenCode 1: a server function that returns hook objects.
-export const SecretGuardPlugin = async () => {
-  return {
-    "tool.execute.before": async (input, output) => {
-      guard((input && input.tool) || "", output && output.args);
-    },
-  };
-};
-
-// OpenCode 2: hooks are registered on the context, and the event carries the
-// tool name and its (mutable) input together.
+// Hooks are registered on the context, and the event carries the tool name
+// and its (mutable) input together.
 async function setup(context) {
   const registration = await context.tool.hook("execute.before", (event) => {
     guard((event && event.tool) || "", event && event.input);
@@ -150,6 +142,5 @@ async function setup(context) {
 
 export default {
   id: "tellico-secret-guard",
-  server: SecretGuardPlugin,
   setup,
 };

@@ -34,14 +34,13 @@ tellico_cli_plugin_overlay() { printf '%s\\n' '{"plugins":["kept-user-plugin"]}'
   writeFileSync(capture, `process.stdout.write(JSON.stringify({
 args: process.argv.slice(2),
 config: process.env.OPENCODE_CONFIG_CONTENT ? JSON.parse(process.env.OPENCODE_CONFIG_CONTENT) : null,
-background: process.env.OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS,
+tuiConfig: process.env.OPENCODE_TUI_CONFIG,
 lead: process.env.TELLICO_LEAD_NODE,
 connection: process.env.TELLICO_CONNECTION,
 gatewayUrl: process.env.TELLICO_CONNECTION_GATEWAY_URL,
 remoteControl: process.env.TELLICO_REMOTE_CONTROL,
 relayUrl: process.env.TELLICO_RELAY_URL,
 relayKeyFile: process.env.TELLICO_RELAY_KEY_FILE,
-exa: process.env.OPENCODE_ENABLE_EXA,
 cli: process.env.OPENCODE_CLI_CONFIG_CONTENT
 }));`);
   writeFileSync(join(bin, "opencode"), '#!/bin/sh\nexec "$TELLICO_TEST_NODE" "$TELLICO_TEST_CAPTURE" "$@"\n', { mode: 0o755 });
@@ -61,10 +60,9 @@ cli: process.env.OPENCODE_CLI_CONFIG_CONTENT
   };
 }
 
-test("default launch opens on build-tellico, keeps medium and dispatches in the foreground", t => {
+test("default launch opens on build-tellico and keeps medium", t => {
   const { captured, status } = fixture(t).run();
   assert.equal(status, 0);
-  assert.equal(captured.background, "false");
   assert.equal(captured.config.default_agent, "build-tellico-1");
   assert.equal(config.agent[captured.config.default_agent].variant, "medium");
   assert.equal(captured.config.websearch.provider, "tavily");
@@ -79,46 +77,54 @@ test("orchestrate opens on the delegating lead", t => {
   assert.equal(f.run(["0", "--solo"]).captured.config.default_agent, "build-tellico-0");
 });
 
-test("background dispatch is opt-in for an interactive session", t => {
+test("a one-shot run names the lead model with its thinking level as the session variant", t => {
   const f = fixture(t);
-  for (const value of ["1", "true", "on"]) {
-    assert.equal(f.run(["0", "--orchestrate"], { TELLICO_BACKGROUND_SUBAGENTS: value }).captured.background, "true");
-  }
-  assert.equal(f.run(["serve"], { TELLICO_BACKGROUND_SUBAGENTS: "1" }).captured.background, "true");
+  // A --model without "#variant" drops the agent's own variant (2.5.0).
+  assert.deepEqual(f.run(["0", "run", "Review this repository"]).captured.args, ["run", "--standalone", "--model",
+    "tellico-0/qwen3.8-27b-gsq-iq3s#medium", "Review this repository"]);
+  const low = f.run(["1", "--think", "low", "run", "hi"]).captured.args;
+  assert.equal(low[low.indexOf("--model") + 1], "tellico-1/qwen3.8-27b-gsq-iq3s#low");
 });
 
-test("disabled mode overrides an inherited upstream enable flag", t => {
-  const { captured } = fixture(t).run(["0"], {
-    TELLICO_BACKGROUND_SUBAGENTS: "0", OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS: "true",
-  });
-  assert.equal(captured.background, "false");
-});
-
-test("one-shot run is foreground despite both inherited background flags", t => {
-  const { captured } = fixture(t).run(["0", "run", "Review this repository"], {
-    TELLICO_BACKGROUND_SUBAGENTS: "1", OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS: "true",
-  });
-  assert.equal(captured.background, "false");
-  assert.deepEqual(captured.args, ["run", "--standalone", "--model",
-    "tellico-0/qwen3.8-27b-gsq-iq3s", "Review this repository"]);
-});
-
-test("serve starts a private API server with the session config and the TUI's foreground dispatch", t => {
+test("serve starts a private API server with the session config", t => {
   const { captured, status } = fixture(t).run(["0", "--orchestrate", "--think", "low", "serve",
-    "--hostname", "127.0.0.1", "--port", "4123"], { OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS: "true" });
+    "--hostname", "127.0.0.1", "--port", "4123"]);
   assert.equal(status, 0);
   // No --standalone: plain serve is already private, only --service is shared.
   assert.deepEqual(captured.args, ["serve", "--hostname", "127.0.0.1", "--port", "4123"]);
-  assert.equal(captured.background, "false");
   assert.equal(captured.config.default_agent, "orchestrate-tellico-0");
-  assert.equal(captured.config.agent["tellico-worker-1"].variant, "low");
+  assert.equal(captured.config.provider["tellico-1-worker"].models["qwen3.8-27b-gsq-iq3s"]
+    .options.extraBody.chat_template_kwargs.reasoning_effort, "low");
   assert.equal(captured.config.websearch.provider, "tavily");
 });
 
-test("serve still honours a disabled background mode", t => {
-  const { captured } = fixture(t).run(["serve"], { TELLICO_BACKGROUND_SUBAGENTS: "0" });
-  assert.equal(captured.background, "false");
-  assert.deepEqual(captured.args, ["serve"]);
+test("OpenCode 1 is refused with the upgrade command; an unreadable version is let through", t => {
+  const f = fixture(t);
+  const old = f.run(["0"], { TELLICO_TEST_MAJOR: "1" });
+  assert.notEqual(old.status, 0);
+  assert.match(old.stderr, /OpenCode 1 is no longer supported/);
+  assert.match(old.stderr, /opencode upgrade --major/);
+  assert.equal(f.run(["serve"], { TELLICO_TEST_MAJOR: "1" }).status, 1);
+  // --version still answers, for t3code's probe.
+  assert.equal(f.run(["--version"], { TELLICO_TEST_MAJOR: "1" }).status, 0);
+  assert.equal(f.run(["0"], { TELLICO_TEST_MAJOR: "" }).status, 0);
+});
+
+test("no OpenCode 1 TUI config is set, and the subagent panel rides the CLI overlay", t => {
+  const f = fixture(t);
+  mkdirSync(join(f.installed, "plugins/tui-v2/subagents"), { recursive: true });
+  writeFileSync(join(f.installed, "plugins/tui-v2/subagents/tui.js"), "export default {};\n");
+  writeFileSync(join(f.installed, "tui.json"), "{}\n");  // left over from an older install
+  const { captured } = f.run(["0"], { OPENCODE_TUI_CONFIG: "" });
+  assert.equal(captured.tuiConfig, "");
+  assert.deepEqual(JSON.parse(captured.cli), { plugins: ["kept-user-plugin"] });
+});
+
+test("TELLICO_WEBSEARCH=off removes the tool, other values name the provider", t => {
+  const f = fixture(t);
+  assert.equal(f.run(["0"], { TELLICO_WEBSEARCH: "off" }).captured.config.websearch, false);
+  assert.deepEqual(f.run(["0"], { TELLICO_WEBSEARCH: "exa" }).captured.config.websearch, { provider: "exa" });
+  assert.equal(f.run(["0"], { TELLICO_WEBSEARCH: "google" }).status, 2);
 });
 
 test("no --connection leaves the installed providers alone", t => {
@@ -179,18 +185,21 @@ test("an unknown connection fails before anything starts", t => {
   assert.match(r.stderr, /unknown connection/);
 });
 
-test("every thinking setting reaches the request on OpenCode 1 and 2", () => {
-  // OpenCode 2 sends only `extraBody` from model options and variants
-  // (measured on 2.0.26); OpenCode 1 sends the keys themselves. Each must
-  // carry both, identically, or one release silently loses thinking control.
+test("every request setting travels as extraBody, the only form OpenCode 2 sends", () => {
+  // A v1-style key in model options or a variant becomes an AI SDK setting,
+  // which the openai-compatible route never sends (measured on 2.0.26), so
+  // each holds extraBody and nothing else.
   for (const [id, provider] of Object.entries(config.provider)) {
-    const model = provider.models["qwen3.8-27b-gsq-iq3s"];
-    for (const [level, variant] of Object.entries(model.variants)) {
-      assert.deepEqual(variant.extraBody?.chat_template_kwargs, variant.chat_template_kwargs, `${id} ${level}`);
+    for (const [modelID, model] of Object.entries(provider.models)) {
+      assert.deepEqual(Object.keys(model.options), ["extraBody"], `${id} ${modelID}`);
+      for (const [level, variant] of Object.entries(model.variants || {})) {
+        assert.deepEqual(Object.keys(variant), ["extraBody"], `${id} ${modelID} ${level}`);
+      }
     }
+    const model = provider.models["qwen3.8-27b-gsq-iq3s"];
     for (const key of ["temperature", "top_p", "parallel_tool_calls", "chat_template_kwargs",
       "reasoning_budget_tokens", "reasoning_budget_message"]) {
-      assert.deepEqual(model.options.extraBody[key], model.options[key], `${id} ${key}`);
+      assert.ok(key in model.options.extraBody, `${id} ${key}`);
     }
     // A per-launch config can add a key to the installed model's extraBody
     // but not replace one (measured on 2.0.26), and nested objects are merged
@@ -223,13 +232,11 @@ test("every request drops earlier turns' thinking, and every thinking step is ca
 test("every no-thinking path stops at a stray </think>", () => {
   // With thinking off the model sometimes writes its answer, then "</think>",
   // then the answer again (4 of ~70 replays of a real OpenCode request on
-  // 2026-10-13; 0 of 40 with this stop). Both spellings, for OpenCode 1 and 2.
+  // 2026-10-13; 0 of 40 with this stop).
   for (const [id, provider] of Object.entries(config.provider)) {
     const off = provider.models["qwen3.8-27b-gsq-iq3s"].variants.off;
-    assert.deepEqual(off.stop, ["</think>"], id);
     assert.deepEqual(off.extraBody.stop, ["</think>"], id);
     const quiet = provider.models["qwen3.8-27b-gsq-iq3s-quiet"].options;
-    assert.deepEqual(quiet.stop, ["</think>"], id);
     assert.deepEqual(quiet.extraBody.stop, ["</think>"], id);
     // A thinking level clears it explicitly: there the tag is the real end of
     // reasoning, and a launch-level --think off adds the stop to the model,
@@ -250,12 +257,15 @@ test("each provider has a no-thinking twin of the model for session overhead", (
     assert.deepEqual(quiet.limit, model.limit);
     // No variants, so a session's variant has nothing to switch back on.
     assert.equal(quiet.variants, undefined);
-    assert.equal(quiet.options.chat_template_kwargs.enable_thinking, false);
     assert.equal(quiet.options.extraBody.chat_template_kwargs.enable_thinking, false);
   }
 });
 
 test("title, summary, compaction and small_model use the no-thinking model", t => {
+  // The only thing that keeps them from thinking: the installed config no
+  // longer gives these agents options of their own (a v1-style options
+  // object is never sent).
+  for (const agent of ["title", "summary", "compaction"]) assert.equal(config.agent[agent], undefined);
   const { captured } = fixture(t).run(["0", "--think", "xhigh"]);
   const quiet = "tellico-0/qwen3.8-27b-gsq-iq3s-quiet";
   assert.equal(captured.config.model, "tellico-0/qwen3.8-27b-gsq-iq3s");
@@ -263,7 +273,7 @@ test("title, summary, compaction and small_model use the no-thinking model", t =
   for (const agent of ["title", "summary", "compaction"]) assert.equal(captured.config.agent[agent].model, quiet);
 });
 
-test("--think sets the model-level level on OpenCode 2, where agent variants are not applied", t => {
+test("--think sets the model-level level on every provider", t => {
   const f = fixture(t);
   const { captured } = f.run(["0", "--think", "low"]);
   for (const id of ["tellico-0", "tellico-0-worker", "tellico-1", "tellico-1-worker"]) {
@@ -277,15 +287,6 @@ test("--think sets the model-level level on OpenCode 2, where agent variants are
   assert.equal(captured.config.provider["tellico-0"].models["qwen3.8-27b-gsq-iq3s"].options.extraBody.stop, undefined);
   // The quiet model is never overridden.
   assert.equal(off.config.provider["tellico-1"].models["qwen3.8-27b-gsq-iq3s-quiet"], undefined);
-});
-
-test("OpenCode 1 gets --think through agent variants only", t => {
-  const { captured } = fixture(t).run(["0", "--think", "low"], { TELLICO_TEST_MAJOR: "1" });
-  assert.equal(captured.config.provider, undefined);
-  assert.equal(captured.config.agent["build-tellico-0"].variant, "low");
-  // and keeps the plain model for overhead, where compaction-guard applies.
-  assert.equal(captured.config.agent.title.model, "tellico-0/qwen3.8-27b-gsq-iq3s");
-  assert.equal(captured.config.small_model, "tellico-0/qwen3.8-27b-gsq-iq3s");
 });
 
 test("--connection and --think share one provider block", t => {
@@ -303,19 +304,18 @@ test("step and thinking overlays extend both primaries but keep worker limits", 
   assert.equal(captured.config.default_agent, "build-tellico-1");
   for (const name of ["build-tellico-0", "build-tellico-1", "orchestrate-tellico-0", "orchestrate-tellico-1"]) {
     assert.equal(captured.config.agent[name].steps, 100000);
+    // A per-launch variant is applied only beside the agent's own model
+    // (2.5.0); a bare one is dropped and the installed medium stays.
     assert.equal(captured.config.agent[name].variant, "low");
+    assert.equal(captured.config.agent[name].model, config.agent[name].model);
   }
   for (const name of ["tellico-worker-0", "tellico-worker-1"]) {
-    assert.equal(captured.config.agent[name].variant, "low");
-    assert.equal(captured.config.agent[name].steps, undefined);
+    // A worker's level is its provider's extraBody; an agent variant would outrank it.
+    assert.equal(captured.config.agent[name], undefined);
     assert.equal(config.agent[name].steps, 200);
   }
-});
-
-test("OpenCode 1 uses its provider environment rather than a v2 config entry", t => {
-  const { captured } = fixture(t).run(["0"], { TELLICO_TEST_MAJOR: "1" });
-  assert.equal(captured.exa, "1");
-  assert.equal(captured.config.websearch, undefined);
+  const plain = fixture(t).run(["0"]).captured.config.agent;
+  assert.equal(plain["build-tellico-0"], undefined);
 });
 
 test("invalid thinking and zero steps fail before any launcher service call", t => {
@@ -341,7 +341,7 @@ test("lead can implement and verify directly without enabling arbitrary subagent
     const model = provider.models["qwen3.8-27b-gsq-iq3s"];
     assert.equal(model.limit.context, 172032);
     assert.equal(model.limit.input, 172032);
-    assert.equal(model.variants.medium.chat_template_kwargs.reasoning_effort, "medium");
+    assert.equal(model.variants.medium.extraBody.chat_template_kwargs.reasoning_effort, "medium");
   }
   assert.equal(config.compaction.reserved, 40000);
 });
@@ -398,7 +398,7 @@ test("the magic-context template points its historian at worker providers withou
     const [provider, modelID] = entry.model.split("/");
     assert.match(provider, /^tellico-[01]-worker$/);
     const model = config.provider[provider].models[modelID];
-    assert.equal(model.variants[entry.variant].chat_template_kwargs.enable_thinking, false);
+    assert.equal(model.variants[entry.variant].extraBody.chat_template_kwargs.enable_thinking, false);
   }
   const piModels = JSON.parse(readFileSync(join(root, "pi/models.json"), "utf8"));
   const piEntries = [mc.historian.pi.model, ...mc.historian.pi.fallback_models];
@@ -540,40 +540,34 @@ test("the removed frontier lead leaves no agent, plugin or flag behind", t => {
   assert.equal(old.agent.build, undefined);
   assert.equal(old.model, "tellico-1/qwen3.8-27b-gsq-iq3s");
   assert.equal(old.provider?.openai, undefined);
-  assert.equal(f.run(["run", "hi"]).captured.args[3], "tellico-1/qwen3.8-27b-gsq-iq3s");
+  assert.equal(f.run(["run", "hi"]).captured.args[3], "tellico-1/qwen3.8-27b-gsq-iq3s#medium");
 });
 
-// Workers think at xhigh by default. On OpenCode 2 a session opened directly
-// on a worker agent ("run --agent") does not apply the agent's variant, so
-// the worker providers carry the level as well.
+// Workers think at xhigh by default, carried by the worker providers.
 test("workers think at xhigh unless --think or TELLICO_WORKER_THINK say otherwise", t => {
   const f = fixture(t);
   const kwargs = (captured, provider) =>
     captured.config.provider[provider].models["qwen3.8-27b-gsq-iq3s"].options.extraBody.chat_template_kwargs;
-  // No installed variant: on 2.2.5 it would outrank the per-launch level
-  // below and pin a dispatched worker there whatever --think says.
+  // No installed variant: it would outrank the per-launch level below and
+  // pin a dispatched worker there whatever --think says.
   for (const n of ["0", "1"]) assert.equal(config.agent["tellico-worker-" + n].variant, undefined);
   const plain = f.run(["0"]).captured;
   assert.equal(kwargs(plain, "tellico-1-worker").reasoning_effort, "xhigh");
-  assert.equal(plain.config.agent["tellico-worker-0"].variant, "xhigh");
+  assert.equal(plain.config.agent["tellico-worker-0"], undefined);
   assert.equal(plain.config.provider["tellico-0"], undefined);  // The lead keeps its own default.
   const low = f.run(["0"], { TELLICO_WORKER_THINK: "low" }).captured;
   assert.equal(kwargs(low, "tellico-0-worker").reasoning_effort, "low");
-  assert.equal(low.config.agent["tellico-worker-1"].variant, "low");
   const all = f.run(["0", "--think", "off"]).captured;
   assert.equal(kwargs(all, "tellico-0-worker").enable_thinking, false);
   assert.deepEqual(all.config.provider["tellico-0-worker"].models["qwen3.8-27b-gsq-iq3s"].options.extraBody.stop, ["</think>"]);
   assert.equal(kwargs(all, "tellico-0").enable_thinking, false);
-  const v1 = f.run(["0"], { TELLICO_TEST_MAJOR: "1" }).captured.config;
-  assert.equal(v1.provider, undefined);
-  assert.equal(v1.agent["tellico-worker-0"].variant, "xhigh");
   assert.equal(f.run(["0"], { TELLICO_WORKER_THINK: "high" }).status, 2);
 });
 
 // "run --agent tellico-worker-N" starts a worker by hand. The launcher's
 // own --model would put it on the lead's provider
-// (no worker header for the gateway), and on 2.2.5 only the session variant
-// in "provider/model#variant" reliably sets its thinking level.
+// (no worker header for the gateway), and only the session variant in
+// "provider/model#variant" reliably sets its thinking level.
 test("a run opened on a worker gets the worker provider and the workers' level", t => {
   const f = fixture(t);
   const model = args => args[args.indexOf("--model") + 1];

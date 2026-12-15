@@ -412,9 +412,9 @@ crushrc="$config_home/crush/crushrc"
 # directory per lead node; see hermes/config.yaml.
 hermes_dir="$config_dir/hermes"
 
-mkdir -p "$config_dir/prompts" "$config_dir/lib" "$plugin_dir/tui" "$plugin_dir/tui-v2/subagents" \
+mkdir -p "$config_dir/prompts" "$config_dir/lib" "$plugin_dir/tui-v2/subagents" \
   "$plugin_dir/secret-guard" "$plugin_dir/dispatch-balance" \
-  "$plugin_dir/compaction-guard" "$pi_dir/extensions/secret-guard" \
+  "$pi_dir/extensions/secret-guard" \
   "$crush_dir/hooks" "$hermes_dir/node0" "$hermes_dir/node1" "$bin_dir"
 chmod 700 "$config_dir"
 
@@ -485,9 +485,8 @@ rm -f "$bin_dir/claude-tellico" "$bin_dir/codex-tellico" \
 rmdir "$config_dir/mcp" "$config_dir/savings" "$plugin_dir/frontier-guard" 2>/dev/null || true
 # OpenCode loads these itself, with its own bundled runtime: no npm install
 # and no build step. They enforce what the prompts can only ask for. Each is a
-# directory with a package.json because OpenCode 2 refuses a bare plugin file;
-# OpenCode 1 accepts either.
-for plugin in secret-guard dispatch-balance compaction-guard disk-guard; do
+# directory with a package.json because OpenCode 2 refuses a bare plugin file.
+for plugin in secret-guard dispatch-balance disk-guard; do
   # A plugin new since the last install has no directory yet.
   mkdir -p "$plugin_dir/$plugin"
   install -m 644 "$script_dir/plugins/$plugin/index.js" "$plugin_dir/$plugin/index.js"
@@ -505,15 +504,16 @@ for file in index.js detector.js stall.js package.json; do
 done
 # Single-file plugins from an older install. Nothing names them any more.
 rm -f "$plugin_dir/secret-guard.js" "$plugin_dir/dispatch-balance.js"
-# The TUI loads its plugins from tui.json, not opencode.json, and
-# opencode-tellico points OPENCODE_TUI_CONFIG at this one.
-install -m 644 "$script_dir/plugins/tui/subagent-watch.js" "$plugin_dir/tui/subagent-watch.js"
-# OpenCode 2's counterpart, a directory whose tui.js the launcher adds to the
-# CLI config's plugin list; see bin/opencode-tellico.
+# OpenCode 1's pieces, from an install made before this setup became
+# OpenCode 2 only (2026-12-15): its TUI config and vendored sidebar panel,
+# and compaction-guard, whose only working half was OpenCode 1's.
+rm -f "$config_dir/tui.json" "$plugin_dir/tui/subagent-watch.js" \
+  "$plugin_dir/compaction-guard/index.js" "$plugin_dir/compaction-guard/package.json"
+rmdir "$plugin_dir/tui" "$plugin_dir/compaction-guard" 2>/dev/null || true
+# The subagent sidebar panel, a directory whose tui.js the launcher adds to
+# the CLI config's plugin list; see bin/opencode-tellico.
 install -m 644 "$script_dir/plugins/tui-v2/subagents/tui.js" "$plugin_dir/tui-v2/subagents/tui.js"
 install -m 644 "$script_dir/plugins/tui-v2/subagents/package.json" "$plugin_dir/tui-v2/subagents/package.json"
-tellico_render_config "$script_dir/config/tui.json" \
-  "$base_url0" "$base_url1" "$plugin_dir" "$config_dir" >"$config_dir/tui.json"
 
 # The pi harness. Its models.json names the API key as a command rather than a
 # value, so the file itself carries no secret, but it is rendered and
