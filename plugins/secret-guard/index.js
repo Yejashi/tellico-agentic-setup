@@ -18,6 +18,11 @@
 // and whether this hook sees arguments before or after it is unverified, so
 // dropping them could open a hole while keeping them costs nothing.
 //
+// It also blocks dumping environments -- /proc/<pid>/environ, and env or
+// printenv with no argument -- because every Tellico launcher exports keys
+// into the environment the agent's shell inherits, so "env | grep -i key" is
+// the one-step way to find a credential without naming a file.
+//
 // Allowlist-first, like every other check here: a form this cannot recognise
 // (a shell variable holding the path, say) is allowed through rather than
 // guessed at. Under-enforcing is the intended failure mode.
@@ -45,6 +50,12 @@ const SSH_PRIVATE_RE = /(^|\/)\.ssh\/(id_[A-Za-z0-9_-]+|[A-Za-z0-9_.-]+_(rsa|dsa
 // opencode.db, table credential), with SQLite's -wal/-shm beside it.
 const OPENCODE_AUTH_RE = /(^|\/)opencode\/(auth\.json|opencode\.db(-wal|-shm|-journal)?)$/;
 
+// Another process's environment, or this one's: the API key, the gateway key
+// and any token the user exported live there, so /proc/<pid>/environ is a
+// credential file in all but name. Matched without checking that it exists,
+// because "$$", "self" and "*" all reach a real one.
+const PROC_ENVIRON_RE = /^\/proc\/[^/\s]+\/(task\/[^/\s]+\/)?environ$/;
+
 // A command only reads a file if it hands it to something that prints bytes.
 const READ_UTIL_RE =
   /(^|[|&;(\s])(cat|bat|less|more|head|tail|grep|egrep|fgrep|rg|ag|awk|sed|sort|uniq|cut|nl|tr|xxd|od|strings|base64|cp|tee|dd|install|scp|sqlite3)([\s]|$)/;
@@ -61,6 +72,7 @@ function expandHome(path) {
 function secretKind(path) {
   if (!path) return null;
   const resolved = expandHome(path);
+  if (PROC_ENVIRON_RE.test(resolved)) return "a process environment";
   if (TELLICO_SECRET_RE.test(resolved)) return "a Tellico credential";
   if (SSH_PRIVATE_RE.test(resolved)) return "an SSH private key";
   if (OPENCODE_AUTH_RE.test(resolved)) return "OpenCode's credential store";
@@ -84,11 +96,49 @@ function resolvesToFile(word) {
   }
 }
 
+// env and printenv with nothing to run and no variable named print every
+// variable, keys and tokens included -- "env | grep -i key" is the usual way
+// an agent goes looking for a credential. "printenv HOME", "env FOO=1 make"
+// and "env -u KEY cmd" name or run something and stay allowed.
+const ENV_VALUE_OPTIONS = new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]);
+const WRAPPERS = new Set(["sudo", "command", "exec", "nice", "nohup", "time", "doas"]);
+
+function dumpsEnvironment(command) {
+  for (const segment of command.split(/[;&|\n()\x60]|\$\(/)) {
+    const words = segment.split(/\s+/).filter(Boolean).map(w => w.replace(/^['"]+|['"]+$/g, ""));
+    let i = 0;
+    while (i < words.length && (WRAPPERS.has(words[i]) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]))) i++;
+    const name = (words[i] || "").split("/").pop();
+    const args = words.slice(i + 1);
+    if (name === "printenv") {
+      if (!args.some(a => !a.startsWith("-"))) return true;
+    } else if (name === "env") {
+      let rest = false;
+      for (let k = 0; k < args.length; k++) {
+        const a = args[k];
+        if (ENV_VALUE_OPTIONS.has(a)) { if (a === "-S" || a === "--split-string") { rest = true; break; } k++; continue; }
+        if (a.startsWith("-")) continue;
+        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a)) continue;
+        rest = true;
+        break;
+      }
+      if (!rest) return true;
+    }
+  }
+  return false;
+}
+
 // Whitespace-split is enough: a path that reaches a read utility as its own
 // word is the case worth blocking, and an embedded one (open('.env')) is
 // caught because the same split strips the quotes and brackets around it.
 function commandSecretKind(command) {
   if (!command) return null;
+  // Any mention of an environ file as its own word: there is no harmless
+  // reason to name one, and xargs, tr or a redirection read it as well as cat.
+  for (const word of command.split(/[\s'"(),;|&><]+/)) {
+    if (PROC_ENVIRON_RE.test(word)) return "a process environment";
+  }
+  if (dumpsEnvironment(command)) return "the whole environment";
   if (!READ_UTIL_RE.test(command) && !PY_OPEN_RE.test(command)) return null;
 
   for (const word of command.split(/[\s'"(),;|&><]+/)) {
@@ -124,8 +174,10 @@ function guard(tool, args) {
     if (kind) {
       throw new Error(
         `[secret-guard] blocked: this command reads ${kind}. ` +
-          "Report that you need it rather than reading it; never quote a " +
-          "credential into a report, a plan file or a commit.",
+          (kind === "the whole environment"
+            ? "Name the variable you need instead (printenv NAME), and never print one that holds a key or token; "
+            : "Report that you need it rather than reading it; ") +
+          "never quote a credential into a report, a plan file or a commit.",
       );
     }
   }

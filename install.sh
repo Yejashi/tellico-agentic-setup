@@ -532,7 +532,7 @@ rmdir "$config_dir/mcp" "$config_dir/savings" "$config_dir/frontier" \
 # OpenCode loads these itself, with its own bundled runtime: no npm install
 # and no build step. They enforce what the prompts can only ask for. Each is a
 # directory with a package.json because OpenCode 2 refuses a bare plugin file.
-for plugin in secret-guard dispatch-balance disk-guard tellico-roles; do
+for plugin in secret-guard dispatch-balance disk-guard tellico-roles tellico-markup-scrub; do
   # A plugin new since the last install has no directory yet.
   mkdir -p "$plugin_dir/$plugin"
   install -m 644 "$script_dir/plugins/$plugin/index.js" "$plugin_dir/$plugin/index.js"
@@ -547,6 +547,15 @@ for file in index.js protocol.js package.json; do
 done
 for file in index.js detector.js stall.js package.json; do
   install -m 644 "$script_dir/plugins/loop-guard/$file" "$plugin_dir/loop-guard/$file"
+done
+# The git guard, orientation entry and edit check keep their logic in a second
+# module so that index.js exports nothing but the plugin.
+for plugin in tellico-git-guard:judge.js tellico-orientation:detect.js tellico-edit-check:check.js; do
+  plugin_name=${plugin%%:*}
+  mkdir -p "$plugin_dir/$plugin_name"
+  for file in index.js "${plugin#*:}" package.json; do
+    install -m 644 "$script_dir/plugins/$plugin_name/$file" "$plugin_dir/$plugin_name/$file"
+  done
 done
 # Single-file plugins from an older install. Nothing names them any more.
 rm -f "$plugin_dir/secret-guard.js" "$plugin_dir/dispatch-balance.js"

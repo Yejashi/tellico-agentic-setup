@@ -568,6 +568,21 @@ tool. `plugins/disk-guard` checks free space before every write and, when
 there is not enough, refuses with the reason instead, so no empty file is left
 behind and the agent knows to free space or stop.
 
+### Guard rails and feedback at the edit
+
+Four more plugins act only when a tool runs, so they cost no prompt tokens.
+`tellico-git-guard` refuses the shell commands that destroy work in one step
+-- `git reset --hard`, `git checkout .`, `git clean -fdx`, force pushes,
+`rm -rf` of the repository or home directory, `pkill -f python` and the
+like -- and says what to do instead (`TELLICO_GIT_GUARD=0` turns it off,
+`TELLICO_ALLOW_FORCE_PUSH=1` allows force pushes). `tellico-edit-check` runs
+a quick syntax check (Python, JavaScript, JSON, shell, YAML) after every edit
+and shows the agent any problem at once. `tellico-orientation` hands each
+session a short note with the branch, uncommitted files and the project's
+detected test, lint and build commands. `tellico-markup-scrub` keeps literal
+tool-call tags in files and web pages from confusing llama.cpp's tool-call
+parser.
+
 ### When it repeats itself
 
 Two things in every request keep the model out of thinking loops. It no

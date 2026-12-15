@@ -438,7 +438,9 @@ all of them.
   `edit`, `bash`, `webfetch`, `doom_loop` and `external_directory` but has no
   pattern gate for `read` at all, and both workers run `"*": "allow"`, so
   without it a credential can reach a worker report and from there the lead's
-  context and `.agent/PLANS.md`. `dispatch-balance` supplies the dispatch
+  context and `.agent/PLANS.md`. It also blocks `/proc/*/environ` and a bare
+  `env`/`printenv`, because the launchers export keys into the environment
+  the agent's shell inherits. `dispatch-balance` supplies the dispatch
   guidance and traces metadata; it never requires work merely to occupy a
   server. Keeping the overhead agents (compaction, summary, title) from
   thinking is not a plugin's job: they run on the quiet model (see the
@@ -481,6 +483,28 @@ all of them.
   exists (verified on 2.0.26, and `statfsSync` works in its runtime).
   Allowlist-first: an unmeasurable path is let through.
   `TELLICO_DISK_MIN_FREE` raises the floor, for tests only.
+- Four plugins cost no static tokens and act only on tool calls or a
+  session's first prompt (OpenCode 2.5.0 hooks, verified 2026-12-15).
+  `tellico-git-guard` throws in `execute.before` on the shell commands that
+  destroy work in one step (`git reset --hard`, `checkout --`/`.`, `restore`
+  without `--staged`, `clean -f`, force push unless
+  `TELLICO_ALLOW_FORCE_PUSH=1`, `commit --no-verify`, `branch -D`, `stash
+  drop|clear`, `rm -r` of `/`, home or the session root, `pkill`/`killall`
+  of every python or node, `docker system prune`/`volume rm`), naming the safe
+  alternative; `judge.js` lexes the command as shell, and anything it cannot
+  read runs. `tellico-orientation` puts one `tellico.project` instruction
+  entry per session (branch, uncommitted files, progress file, nested
+  AGENTS.md, detected check commands, CI run lines; at most ~250 tokens) from
+  the prompt hook, which core.md section 3.2 relies on. `tellico-edit-check`
+  appends a syntax check's problems to an edit or write result (append to
+  `result.content`: `output` is shadowed whenever content has parts);
+  silent when clean or when the checker is missing, and TypeScript is
+  skipped. `tellico-markup-scrub` puts a zero-width space after the `<` of
+  tool-call tags in read/grep/shell/web results (llama.cpp #32853) and takes
+  it back out of edit and shell arguments, so a copied string still matches
+  the file. Each keeps its logic in a second module so `index.js` exports only
+  `{ id, setup }`; `TELLICO_GIT_GUARD=0`, `TELLICO_ORIENTATION=0` and
+  `TELLICO_EDIT_CHECK=0` turn the first three off.
 - `plugins/loop-guard` stops a reply that has fallen into a repetition loop.
   Such a step never ends by itself on this model: it re-emits one paragraph
   until the 32,768-token output cap, holding a shared slot for minutes. Over

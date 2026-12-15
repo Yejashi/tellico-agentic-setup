@@ -39,7 +39,8 @@ test("a fresh install contains every plugin the config names", t => {
   assert.equal(result.status, 0, result.stderr);
   const pluginDir = join(home, ".config/tellico-qwen/plugins");
   const named = config.plugin.map(entry => entry.replace("__TELLICO_PLUGIN_DIR__/", ""));
-  assert.deepEqual(named.sort(), ["disk-guard", "dispatch-balance", "loop-guard", "remote-control", "secret-guard", "tellico-roles"]);
+  assert.deepEqual(named.sort(), ["disk-guard", "dispatch-balance", "loop-guard", "remote-control", "secret-guard",
+    "tellico-edit-check", "tellico-git-guard", "tellico-markup-scrub", "tellico-orientation", "tellico-roles"]);
   for (const name of named) {
     for (const file of ["index.js", "package.json"]) {
       assert.ok(existsSync(join(pluginDir, name, file)), `${name}/${file} not installed`);

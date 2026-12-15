@@ -1049,6 +1049,17 @@ plugins/disk-guard/index.js
 plugins/disk-guard/package.json
 plugins/tellico-roles/index.js
 plugins/tellico-roles/package.json
+plugins/tellico-git-guard/index.js
+plugins/tellico-git-guard/judge.js
+plugins/tellico-git-guard/package.json
+plugins/tellico-orientation/index.js
+plugins/tellico-orientation/detect.js
+plugins/tellico-orientation/package.json
+plugins/tellico-edit-check/index.js
+plugins/tellico-edit-check/check.js
+plugins/tellico-edit-check/package.json
+plugins/tellico-markup-scrub/index.js
+plugins/tellico-markup-scrub/package.json
 plugins/remote-control/index.js
 plugins/remote-control/protocol.js
 plugins/remote-control/package.json

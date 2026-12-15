@@ -518,7 +518,11 @@
     "__TELLICO_PLUGIN_DIR__/remote-control",
     "__TELLICO_PLUGIN_DIR__/loop-guard",
     "__TELLICO_PLUGIN_DIR__/disk-guard",
-    "__TELLICO_PLUGIN_DIR__/tellico-roles"
+    "__TELLICO_PLUGIN_DIR__/tellico-roles",
+    "__TELLICO_PLUGIN_DIR__/tellico-git-guard",
+    "__TELLICO_PLUGIN_DIR__/tellico-orientation",
+    "__TELLICO_PLUGIN_DIR__/tellico-edit-check",
+    "__TELLICO_PLUGIN_DIR__/tellico-markup-scrub"
   ],
   "tool_output": {
     "max_lines": 300,

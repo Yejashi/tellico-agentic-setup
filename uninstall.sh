@@ -109,6 +109,17 @@ rm -f \
   "$config_dir/plugins/disk-guard/package.json" \
   "$config_dir/plugins/tellico-roles/index.js" \
   "$config_dir/plugins/tellico-roles/package.json" \
+  "$config_dir/plugins/tellico-git-guard/index.js" \
+  "$config_dir/plugins/tellico-git-guard/judge.js" \
+  "$config_dir/plugins/tellico-git-guard/package.json" \
+  "$config_dir/plugins/tellico-orientation/index.js" \
+  "$config_dir/plugins/tellico-orientation/detect.js" \
+  "$config_dir/plugins/tellico-orientation/package.json" \
+  "$config_dir/plugins/tellico-edit-check/index.js" \
+  "$config_dir/plugins/tellico-edit-check/check.js" \
+  "$config_dir/plugins/tellico-edit-check/package.json" \
+  "$config_dir/plugins/tellico-markup-scrub/index.js" \
+  "$config_dir/plugins/tellico-markup-scrub/package.json" \
   "$config_dir/plugins/frontier-guard/index.js" \
   "$config_dir/plugins/frontier-guard/package.json" \
   "$bin_dir/tellico-relay" \
@@ -133,7 +144,9 @@ rm -f "$tellico_state_dir/savings-ledger.json" "$tellico_state_dir/savings-pushe
 rm -rf "$config_dir/frontier/staff" "$config_dir/frontier/__pycache__" \
   "$config_dir/plugins/frontier-staff" "$config_dir/plugins/tui-v2/staff" "$tellico_state_dir/staff"
 rmdir "$config_dir/frontier" "$tellico_state_dir" "$tellico_cache_dir" 2>/dev/null || true
-rmdir "$relay_lib" "$config_dir/plugins/remote-control" "$config_dir/plugins/loop-guard" "$config_dir/plugins/disk-guard" "$config_dir/plugins/frontier-guard" "$config_dir/plugins/tellico-roles" 2>/dev/null || true
+rmdir "$relay_lib" "$config_dir/plugins/remote-control" "$config_dir/plugins/loop-guard" "$config_dir/plugins/disk-guard" "$config_dir/plugins/frontier-guard" "$config_dir/plugins/tellico-roles" \
+  "$config_dir/plugins/tellico-git-guard" "$config_dir/plugins/tellico-orientation" \
+  "$config_dir/plugins/tellico-edit-check" "$config_dir/plugins/tellico-markup-scrub" 2>/dev/null || true
 
 # install.sh pointed Magic Context's user-level config path at the copy above
 # with a symlink. Remove only a symlink, and only ours; a file of the user's
