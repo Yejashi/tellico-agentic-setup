@@ -33,7 +33,7 @@ paths share the same tunnel, cluster key and per-slot context.
 | `tellico-0/qwen3.8-27b-gsq-iq3s` | `tellico-compute0` | 2 x V100 16 GB | 2 | 172,032 | `127.0.0.1:18080` |
 | `tellico-1/qwen3.8-27b-gsq-iq3s` | `tellico-compute1` | 2 x V100 16 GB | 2 | 172,032 | `127.0.0.1:18081` |
 
-Each server divides one 262,144-token pool across two slots, so four
+Each server divides one 344,064-token pool across two slots, so four
 concurrent requests fit cluster-wide; beyond that, requests queue. A single
 OpenCode session can issue several at once, because title, summary,
 compaction, and subagent calls all go to the same two servers.
@@ -416,6 +416,14 @@ repeated orientation but does not guarantee prompt-cache reuse.
 
 ### What a session reads, and what it is offered
 
+There is one Tellico OpenCode setup, installed once under
+`~/.config/tellico-qwen`, and every way into OpenCode uses it: the TUI,
+`opencode-tellico run`, and `opencode-tellico serve`, which is what the
+VS Code extension, t3code and the phone-facing remote server start. The
+same agents, prompts, skills, plugins and Magic Context apply in each.
+Harnesses that are not OpenCode reach the same two models through the
+gateway's OpenAI-compatible endpoint, or through their own launchers below.
+
 A Tellico session does not load your personal OpenCode or Claude Code setup.
 OpenCode would otherwise read `~/.config/opencode` -- your `opencode.json`,
 agents, commands, skills, plugins, MCP servers and `AGENTS.md` -- and
@@ -457,6 +465,47 @@ waits for a keypress or fills the context with progress bars and colour:
 only when you have not set it yourself. With no `VISUAL` or `EDITOR` of
 your own, the TUI's external-editor key therefore opens nothing.
 
+### Prompts, roles and skills
+
+Every Tellico agent -- both leads on both nodes and both workers -- starts
+from one shared prompt, `prompts/core.md` (about 9.4k tokens): how to work
+in this harness, numbered rules with the most important first, three worked
+examples and a short checklist before finishing. It is byte-identical for
+every agent and holds nothing about the launch (no node, level, date or
+mode), so a lead and its workers send the same system prefix and the server
+can reuse its cached copy. What differs by role -- the solo engineer, the
+lead that may delegate, the worker that reports back -- is a short tail in
+`prompts/roles/`, which `plugins/tellico-roles` places at the end of the
+system message, after OpenCode's own sections.
+
+Longer playbooks are skills, loaded only when a task calls for them:
+`tellico-data`, `-debugging`, `-devops`, `-frontend`, `-long-jobs`,
+`-refactor`, `-research`, `-review`, `-testing` and `-writing`. Each
+costs its one-line description on every request and its body only when
+loaded. They live in the session's own configuration directory, so your
+personal skills stay out and these stay out of plain `opencode`.
+
+Two prompt sets exist. `lean`, the default, is the above. `full` adds
+`prompts/core-extended.md` (another ~11.8k tokens of playbooks by task type
+and worked examples) to every agent:
+
+```bash
+opencode-tellico 0 --prompt-set full
+TELLICO_PROMPT_SET=full opencode-tellico serve --port 4123
+```
+
+Lean is the default because every always-on token is paid on every request;
+full stays only if graded runs show it earns that.
+
+The layout follows from what went wrong before: research on how other
+harnesses spend their context, 264 stored Tellico sessions (few edits were
+followed by a test, 53 of 1,102 edits missed their target text, 137
+sleep-polling loops, 148 of 224 final reports claiming success), and graded
+runs that failed by deliberating over arithmetic instead of computing it,
+rewriting a test to fit a bug, or missing a name given only in a spec table.
+[`docs/prompt-architecture.md`](docs/prompt-architecture.md) has the
+evidence, the rules for editing the prompts and how to measure a change.
+
 ### Measuring agent overhead
 
 The existing gateway monitor shows request load, queueing, generation/prefill
@@ -484,7 +533,10 @@ agent/tool durations to estimate total wall time.
 
 Compare similar bounded tasks from the same starting code, recording elapsed
 time, retries and verified acceptance conditions. Prompt-guidance changes and
-mock regression tests are not a demonstrated speedup.
+mock regression tests are not a demonstrated speedup. To see exactly what a
+request carries -- the system message and tool schemas, byte for byte --
+capture it against a recording stub in a scratch HOME, as described in
+[`docs/prompt-architecture.md`](docs/prompt-architecture.md#measuring-a-change).
 
 ### Watching the workers
 
@@ -577,11 +629,13 @@ Four more plugins act only when a tool runs, so they cost no prompt tokens.
 like -- and says what to do instead (`TELLICO_GIT_GUARD=0` turns it off,
 `TELLICO_ALLOW_FORCE_PUSH=1` allows force pushes). `tellico-edit-check` runs
 a quick syntax check (Python, JavaScript, JSON, shell, YAML) after every edit
-and shows the agent any problem at once. `tellico-orientation` hands each
-session a short note with the branch, uncommitted files and the project's
-detected test, lint and build commands. `tellico-markup-scrub` keeps literal
-tool-call tags in files and web pages from confusing llama.cpp's tool-call
-parser.
+and shows the agent any problem at once (`TELLICO_EDIT_CHECK=0` turns it
+off). `tellico-orientation` hands each session a short note with the branch,
+uncommitted files and the project's detected test, lint and build commands
+(`TELLICO_ORIENTATION=0`). `tellico-markup-scrub` keeps literal tool-call
+tags in files and web pages from confusing llama.cpp's tool-call parser; it
+has no switch. The full table of plugins and switches is in
+[`docs/prompt-architecture.md`](docs/prompt-architecture.md#plugins-and-their-switches).
 
 ### When it repeats itself
 
@@ -1155,6 +1209,7 @@ Client side, on each user's own device:
 ~/.config/tellico-qwen/hermes/node1/config.yaml
 ~/.config/tellico-qwen/magic-context.jsonc
 ~/.config/tellico-qwen/opencode-home/
+~/.config/tellico-qwen/opencode-home/skills/tellico-*/
 ~/.config/tellico-qwen/api-key
 ~/.local/bin/opencode-tellico
 ~/.local/bin/pi-tellico
@@ -1222,9 +1277,11 @@ that come down an SSH tunnel instead of through the gateway. See
 [`gateway/README.md`](gateway/README.md#watching-usage-and-load).
 
 OpenCode loads `opencode.json` through its supported `OPENCODE_CONFIG` merge
-layer, so the device's normal providers and settings remain available. Runtime
-overrides pin title, summary, compaction, lead, and worker calls to Tellico for
-the launched session.
+layer, over `opencode-home` in place of `~/.config/opencode` (see
+[What a session reads](#what-a-session-reads-and-what-it-is-offered)), so the
+device's sign-ins remain available but its personal configuration does not
+load. Runtime overrides pin title, summary, compaction, lead, and worker calls
+to Tellico for the launched session.
 
 OpenCode v2 serves plain `opencode` invocations from a shared background
 service that was started without `OPENCODE_CONFIG`, which makes it ignore that
@@ -1335,9 +1392,10 @@ other people's credentials.
 ## Development checks
 
 Run `sh tests/run.sh` with Node 22+ and Python 3 available. It checks POSIX shell
-syntax, JSON, launcher overlays/fallback modes and both dispatch-plugin API
-adapters with local mocks; no cluster, credentials, tunnel or live gateway is
-needed. GitHub Actions runs the same checks. These tests do not validate live
+syntax, JSON, launcher overlays/fallback modes, the plugins with local mocks,
+and the prompts and skills (no tool-call markup or launch-specific values,
+one shared core, size ceilings); no cluster, credentials, tunnel or live
+gateway is needed. GitHub Actions runs the same checks. These tests do not validate live
 OpenCode schema loading, background notifications or Tellico performance.
 
 After pulling changes to config, prompts, plugins or launchers, run

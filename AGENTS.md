@@ -84,7 +84,17 @@ deliberately also accept the older spellings `bash`, `task`/`subagent_type`/
 `task_id` and `filePath`: 2.5.0 carries a legacy-argument normalizer, and
 whether a hook sees arguments before or after it is unverified, so dropping
 an old spelling from a security guard could open a hole. `/plugins` is not a
-command, so check a server plugin by its effect, not a listing.
+command, so check a server plugin by its effect, not a listing. Plugins are
+copied, not rendered: a plugin finds its own files relative to
+`import.meta.url`, and `__TELLICO_*__` placeholders do not work inside one.
+
+Never write literal tool-call markup -- the `tool_call` tag, or `function=`
+or `parameter=` directly after a `<` -- in a prompt, role, skill, example
+or this file. llama.cpp's Qwen tool-call grammar triggers on that text
+(ggml-org/llama.cpp#32853, unfixed): the model copies it and the request
+ends in a malformed call. Describe calls in prose or as bracketed
+pseudo-calls. `plugins/tellico-markup-scrub` defuses the tags in tool
+results; nothing defuses them in the system prompt.
 
 `plugins/tui-v2/subagents/tui.js` is the sidebar panel: a row per subagent
 with its status, and a click opens that subagent's session, since background
@@ -504,7 +514,8 @@ all of them.
   it back out of edit and shell arguments, so a copied string still matches
   the file. Each keeps its logic in a second module so `index.js` exports only
   `{ id, setup }`; `TELLICO_GIT_GUARD=0`, `TELLICO_ORIENTATION=0` and
-  `TELLICO_EDIT_CHECK=0` turn the first three off.
+  `TELLICO_EDIT_CHECK=0` turn the first three off; the scrubber has no
+  switch.
 - `plugins/loop-guard` stops a reply that has fallen into a repetition loop.
   Such a step never ends by itself on this model: it re-emits one paragraph
   until the 32,768-token output cap, holding a shared slot for minutes. Over
@@ -543,31 +554,37 @@ all of them.
   external-directory behavior. Primaries default to 200 steps; `--steps`
   extends both, while workers remain bounded at 200. Repository-specific
   instructions can still restrict checks or Git to a worker. Do not override
-  those by changing the client permission configuration alone.
-  Always-on prompts cost context each turn: keep them concise, honor the
-  repository's designated progress file before `.agent/PLANS.md`, and keep
-  durable state compact. Use focused checks during development, then one
-  required pass on the final tree; repeat after affected edits/failures, or
-  when the repository requires it. Verify acceptance boundaries, not just
-  that a command or worker returned successfully.
-- **Prompts share one prefix.** All six Tellico agents' `prompt` is the
-  byte-identical `{file:./prompts/core.md}`, so leads and workers share the
-  server's prompt cache up to `<env>`; that file holds nothing per launch
-  (no node numbers, levels or modes). The role differences live in
+  those by changing the client permission configuration alone. What the
+  agents are told to do lives in `prompts/` and `skills/`, not here.
+- **Prompts: one shared core, role tails, skills.** The rationale, the
+  evidence and how to measure a change are in `docs/prompt-architecture.md`;
+  the rules are these. *Cache layout:* all six Tellico agents' `prompt` is
+  the byte-identical `{file:./prompts/core.md}` (a test enforces it), so
+  leads and workers share the server's prompt cache up to `<env>`. Nothing
+  launch-specific goes in any prompt, role or skill -- no node numbers,
+  hosts, levels, dates, modes or placeholders; per-launch facts travel in
+  the runtime config or a plugin. Role differences go *after* `<env>`:
   `prompts/roles/{build,orchestrate,worker}.md`, which `plugins/tellico-roles`
   sets as each agent's `instructions` through `context.agent.transform`
-  (rendered after `<env>`, subagents included; verified on 2.5.0), and on
-  t3code's `build` under `TELLICO_T3CODE`. That transform runs before
-  OpenCode adds the config's agents and `editor.update()` creates a missing
-  agent, so the plugin updates only ids the installed `opencode.json`
-  defines. `TELLICO_PROMPT_SET=full` (`--prompt-set full`) appends
-  `prompts/core-extended.md` per launch, one string for all six agents and
-  t3code's build, with absolute paths. `skills/tellico-*` install into
-  `opencode-home/skills/`, which 2.5.0 reads as
-  `<OPENCODE_CONFIG_DIR>/skills/<name>/SKILL.md` (verified 2026-12-15), so
-  only isolated sessions list them. Never put literal tool-call markup in a
-  prompt or skill (llama.cpp grammar false-trigger); `tests/prompts.test.mjs`
-  checks that and the files' size ceilings.
+  (subagents included, and t3code's `build` under `TELLICO_T3CODE`), never
+  a second `{file:}` in a role's prompt. That transform runs before OpenCode
+  adds the config's agents and `editor.update()` creates a missing agent, so
+  the plugin updates only ids the installed `opencode.json` defines.
+  Per-session facts are instruction entries
+  (`context.session.instructions.entry.put`), which a change re-delivers as
+  a `<system-update>` message instead of rewriting the system text.
+  *Prompt sets:* `lean` (default) is core plus role, ~9.4k + 0.9-1.9k
+  tokens; `TELLICO_PROMPT_SET=full` (`--prompt-set full`) appends
+  `prompts/core-extended.md` (~11.8k) per launch, one string for all six
+  agents and t3code's build, with absolute paths. Keep full only if graded
+  runs show it pays. *Skills:* `skills/tellico-*` install into
+  `opencode-home/skills/`, read as
+  `<OPENCODE_CONFIG_DIR>/skills/<name>/SKILL.md`, so only isolated sessions
+  list them; only the description is always on. One rule in one place --
+  a skill must not contradict the core -- and no graded-eval topics in
+  skills or examples. `tests/prompts.test.mjs` checks the forbidden
+  strings, the shared core and size ceilings; raise a ceiling only with the
+  measurement that justifies it.
 - **The frontier lead is gone** (removed 2026-12-15, the user's decision):
   a hosted model leading the Qwen workers -- first the `claude-tellico` /
   `codex-tellico` MCP bridge, then `frontier-tellico` in OpenCode with
