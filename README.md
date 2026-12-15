@@ -1053,7 +1053,9 @@ tellico-qwen-tunnel cluster-status
 tellico-qwen-tunnel stop
 ```
 
-The commands install to `~/.local/bin`. If that is not on PATH, the installer
+The commands install to `~/.local/bin` (`TELLICO_BIN_DIR` puts them elsewhere,
+for a staged install beside a live one, with `XDG_CONFIG_HOME` pointing
+elsewhere too; `doctor.sh` and `uninstall.sh` read it as well). If that is not on PATH, the installer
 says so and prints the exact line and file for your login shell. To let it make
 the change:
 

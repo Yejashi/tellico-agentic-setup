@@ -5,6 +5,8 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
 config_dir="$config_home/tellico-qwen"
 env_file="$config_dir/client.env"
+# Where install.sh put the commands: TELLICO_BIN_DIR for a staged install.
+bin_dir=${TELLICO_BIN_DIR:-"$HOME/.local/bin"}
 
 usage() {
   cat <<'EOF'
@@ -239,10 +241,10 @@ path_warning=false
 config_failed=false
 drift_warning=false
 if [ -r "$config_dir/opencode.json" ]; then
-  if tellico_bin_on_path; then
-    tellico_status_line path OK "$HOME/.local/bin on PATH"
+  if tellico_bin_on_path "$bin_dir"; then
+    tellico_status_line path OK "$bin_dir on PATH"
   else
-    tellico_status_line path WARN "$HOME/.local/bin not on PATH"
+    tellico_status_line path WARN "$bin_dir not on PATH"
     path_warning=true
   fi
 
@@ -269,7 +271,7 @@ if [ -r "$config_dir/opencode.json" ]; then
 
   # OpenCode reads the installed copies, not this checkout, so an edit here
   # that was never installed looks exactly like a change that did not work.
-  if tellico_check_drift "$script_dir" "$config_dir" "$HOME/.local/bin"; then
+  if tellico_check_drift "$script_dir" "$config_dir" "$bin_dir"; then
     tellico_status_line installed OK 'copies match this checkout'
   else
     drift_detail=
@@ -393,7 +395,7 @@ fi
 if [ "$path_warning" = true ]; then
   profile=$(tellico_shell_profile)
   echo
-  echo "Note: the client is installed, but $HOME/.local/bin is not on PATH,"
+  echo "Note: the client is installed, but $bin_dir is not on PATH,"
   echo 'so opencode-tellico will not be found.'
   echo
   if tellico_profile_sets_path "$profile"; then

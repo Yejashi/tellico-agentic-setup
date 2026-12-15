@@ -4,7 +4,8 @@ set -eu
 config_home=${XDG_CONFIG_HOME:-"$HOME/.config"}
 config_dir="$config_home/tellico-qwen"
 gateway_dir="$config_home/tellico-gateway"
-bin_dir="$HOME/.local/bin"
+# TELLICO_BIN_DIR: a staged install made with install.sh's override.
+bin_dir=${TELLICO_BIN_DIR:-"$HOME/.local/bin"}
 lib_dir="$HOME/.local/lib/tellico-gateway"
 systemd_dir="$config_home/systemd/user"
 unit_name=tellico-qwen-tunnel.service

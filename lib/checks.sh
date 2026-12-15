@@ -576,9 +576,11 @@ tellico_profile_sets_path() {
   grep -q '^[^#]*\.local/bin' "$1"
 }
 
+# $1 is the commands' directory; unset, ~/.local/bin (see TELLICO_BIN_DIR).
 tellico_bin_on_path() {
+  tellico_path_dir=${1:-"$HOME/.local/bin"}
   case :"${PATH}": in
-    *:"$HOME/.local/bin":*) return 0 ;;
+    *:"$tellico_path_dir":*) return 0 ;;
     *) return 1 ;;
   esac
 }

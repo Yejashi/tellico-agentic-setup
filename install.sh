@@ -85,6 +85,11 @@ Both modes give the same dual-node session with the same two workers.
                    build-tellico as its build agent. --t3code puts it back. A
                    rerun keeps the last choice.
   -h, --help       Show this help
+
+environment:
+  TELLICO_BIN_DIR  Install the commands here instead of ~/.local/bin, for
+                   a staged install beside the live one (with XDG_CONFIG_HOME
+                   pointing elsewhere too). doctor.sh and uninstall.sh read it.
 EOF
 }
 
@@ -390,7 +395,9 @@ if [ "$start_client" = true ] && [ "$mode" = tunnel ]; then
   echo
 fi
 
-bin_dir="$HOME/.local/bin"
+# TELLICO_BIN_DIR installs the commands somewhere else, for a staged install
+# beside a live one; doctor.sh and uninstall.sh read it too.
+bin_dir=${TELLICO_BIN_DIR:-"$HOME/.local/bin"}
 systemd_dir="$config_home/systemd/user"
 
 # Each provider gets one base URL. In tunnel mode those are the forwarded
@@ -797,7 +804,14 @@ if [ "$remote_control" = 1 ]; then
   fi
 fi
 
-if ! tellico_bin_on_path; then
+if [ "$bin_dir" != "$HOME/.local/bin" ]; then
+  # A TELLICO_BIN_DIR install: the profile lines below are about
+  # ~/.local/bin, so they would point at the wrong directory.
+  if ! tellico_bin_on_path "$bin_dir"; then
+    echo "Note: $bin_dir (TELLICO_BIN_DIR) is not on PATH; put it first on PATH"
+    echo 'to run these commands rather than the ones in ~/.local/bin.'
+  fi
+elif ! tellico_bin_on_path; then
   profile=$(tellico_shell_profile)
   path_line=$(tellico_path_line)
 
