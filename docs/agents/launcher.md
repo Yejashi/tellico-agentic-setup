@@ -65,6 +65,11 @@ request; `AGENTS.md` keeps the rules in short.
   rejected outright in `run` and `serve`. A `"*": "deny"` allowlist was
   measured too (3,405) and not adopted here: it also hides `ctx_*` unless
   listed and every skill not named `tellico-*`.
+- **Per-launch provider blocks.** Never write a `provider.<id>` entry in the
+  runtime config, even just a model `limit`, for a provider the device has
+  no credential for: any such entry makes OpenCode list that provider's
+  whole catalogue in every model picker (measured on 2.2.5; see the frontier
+  lead under "Rejected and removed" in `docs/agents/agents.md`).
 - **Agent shells are non-interactive.** The launcher sets `PAGER=cat`,
   `GIT_PAGER=cat`, `GIT_EDITOR=true`, `EDITOR=true`,
   `PIP_PROGRESS_BAR=off`, `TQDM_DISABLE=1`, `NO_COLOR=1`,

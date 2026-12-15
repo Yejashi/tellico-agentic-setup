@@ -188,24 +188,34 @@ The rules (detail in `docs/agents/agents.md`, rationale and evidence in
   `OPENCODE_CONFIG_CONTENT`. It isolates every session from the user's own
   OpenCode and Claude Code setup (`OPENCODE_CONFIG_DIR` is
   `~/.config/tellico-qwen/opencode-home`; `TELLICO_ISOLATE=0` turns it off),
-  denies Code Mode tools, makes agent shells non-interactive and sets the web
-  search provider. `opencode-tellico serve` is the whole interface of the
+  makes agent shells non-interactive, sets the web search provider and, on
+  `run` launches, denies `question` to the primaries. Denying Code Mode
+  (`execute` plus its namespaces) is per agent in `config/opencode.json`,
+  not the launcher. Never write a per-launch `provider.<id>` block, even just
+  a model `limit`, for a provider the device has no credential for:
+  OpenCode then lists that provider's whole catalogue in every model picker
+  (2.2.5). `opencode-tellico serve` is the whole interface of the
   `tellico-vscode` extension: keep Tellico logic in the launcher, not the
   extension.
 - **Agents.** `build-tellico-0|1` (the default; delegation denied) and
   `orchestrate-tellico-0|1` (`--orchestrate`) per node, plus two node-pinned
-  workers; a lead and the same-numbered worker share a node. On OpenCode 2.5
+  workers; a lead and the same-numbered worker share a node. Prefer the far
+  worker while the lead is generating, but other users may occupy either
+  server: do not claim all sharing halves speed or that an untracked node is
+  idle. On OpenCode 2.5
   every subagent runs in the background: the dispatch returns at once and the
   report arrives later as a `<background-result>` message. Delegate
-  substantial independent units only when it helps; optimize verified
-  completion time, not occupied slots. A hosted (frontier) lead was removed on
+  substantial independent units only when it helps. Keep exact write scopes
+  and one shared build/Git owner; idle workers are acceptable. Optimize
+  verified completion time, not occupied slots. A hosted (frontier) lead was removed on
   2026-12-15 and Codex on the Qwen model was rejected: do not reintroduce
   either.
 - **Thinking** is a model *variant*: `off`, `low`, `medium` and `xhigh` are
   the only levels the template accepts. Only `extraBody` reaches the server;
   the workers declare no installed variant; the overhead agents run on the
   `-quiet` model twin, which must keep having no variants. Every request sends
-  `preserve_thinking: false` and a reasoning budget.
+  `preserve_thinking: false`; only the work model also sends the 8192-token
+  reasoning budget (the quiet model does not).
 - **Plugins** enforce what prompts can only ask for: `secret-guard`,
   `disk-guard`, `loop-guard`, `tellico-git-guard`, `tellico-markup-scrub`,
   `tellico-edit-check`, `tellico-orientation`, `tellico-roles`,
