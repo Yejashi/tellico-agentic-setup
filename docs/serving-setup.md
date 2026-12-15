@@ -189,8 +189,8 @@ QWEN38_CTX_CHECKPOINTS=2
 **The context coupling.** `limit.context` in `config/opencode.json` must
 equal `QWEN38_CTX / QWEN38_SLOTS` (344064 / 2 = 172032), for all four
 providers, and `limit.input` must be set to the same number so that
-`compaction.reserved` is honoured at all. See "The context coupling" in
-`AGENTS.md` for why it is otherwise read and discarded.
+`compaction.reserved` is honoured at all. See
+`docs/agents/context.md` for why it is otherwise read and discarded.
 
 ## Operating it
 
@@ -278,7 +278,7 @@ is also in `service.env`, commented, as is
   restarts the faulting node in ~30 s; in-flight requests on it fail.
 - **Output is not byte-identical** to a non-speculative run.
 - **OpenCode 2 clients** ignore the thinking variants and a few other config
-  keys (see AGENTS.md); the plugins load on both versions.
+  keys (see `docs/agents/thinking.md`); the plugins load on both versions.
 
 ## Files on the cluster
 

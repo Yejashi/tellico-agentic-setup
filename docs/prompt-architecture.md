@@ -41,8 +41,8 @@ The tool schemas travel beside it. Sizes, counted with the Qwen tokenizer:
 | `skills/tellico-*/SKILL.md` (10) | 1,284-2,017 each | no: only the name and description are listed; the body loads when the agent calls the `skill` tool |
 
 On top of those come OpenCode's own sections and tool schemas, and Magic
-Context's guidance and `ctx_*` tools; AGENTS.md ("Tool permissions",
-"Magic Context") gives their measured sizes.
+Context's guidance and `ctx_*` tools; `docs/agents/launcher.md` ("Tool
+permissions") and `docs/agents/magic-context.md` give their measured sizes.
 
 ## The cache-layout rule
 
