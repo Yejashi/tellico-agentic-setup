@@ -58,6 +58,11 @@ rm -f \
   "$config_dir/api-key" \
   "$config_dir/client.env" \
   "$config_dir/opencode.json" \
+  "$config_dir/prompts/core.md" \
+  "$config_dir/prompts/core-extended.md" \
+  "$config_dir/prompts/roles/build.md" \
+  "$config_dir/prompts/roles/orchestrate.md" \
+  "$config_dir/prompts/roles/worker.md" \
   "$config_dir/prompts/orchestrate.md" \
   "$config_dir/prompts/worker.md" \
   "$config_dir/prompts/build.md" \
@@ -102,6 +107,8 @@ rm -f \
   "$config_dir/plugins/loop-guard/package.json" \
   "$config_dir/plugins/disk-guard/index.js" \
   "$config_dir/plugins/disk-guard/package.json" \
+  "$config_dir/plugins/tellico-roles/index.js" \
+  "$config_dir/plugins/tellico-roles/package.json" \
   "$config_dir/plugins/frontier-guard/index.js" \
   "$config_dir/plugins/frontier-guard/package.json" \
   "$bin_dir/tellico-relay" \
@@ -126,7 +133,7 @@ rm -f "$tellico_state_dir/savings-ledger.json" "$tellico_state_dir/savings-pushe
 rm -rf "$config_dir/frontier/staff" "$config_dir/frontier/__pycache__" \
   "$config_dir/plugins/frontier-staff" "$config_dir/plugins/tui-v2/staff" "$tellico_state_dir/staff"
 rmdir "$config_dir/frontier" "$tellico_state_dir" "$tellico_cache_dir" 2>/dev/null || true
-rmdir "$relay_lib" "$config_dir/plugins/remote-control" "$config_dir/plugins/loop-guard" "$config_dir/plugins/disk-guard" "$config_dir/plugins/frontier-guard" 2>/dev/null || true
+rmdir "$relay_lib" "$config_dir/plugins/remote-control" "$config_dir/plugins/loop-guard" "$config_dir/plugins/disk-guard" "$config_dir/plugins/frontier-guard" "$config_dir/plugins/tellico-roles" 2>/dev/null || true
 
 # install.sh pointed Magic Context's user-level config path at the copy above
 # with a symlink. Remove only a symlink, and only ours; a file of the user's
@@ -173,10 +180,18 @@ done
 if [ -f "$opencode_home/AGENTS.md" ] && [ ! -s "$opencode_home/AGENTS.md" ]; then
   rm -f "$opencode_home/AGENTS.md"
 fi
+# This setup's skills are the tellico-* ones; a skill of any other name there
+# was put there by someone else and stays.
+for skill_dir in "$opencode_home/skills"/tellico-*; do
+  [ -d "$skill_dir" ] || continue
+  rm -f "$skill_dir/SKILL.md"
+  rmdir "$skill_dir" 2>/dev/null || true
+done
 rmdir "$opencode_home/skills" "$opencode_home" 2>/dev/null || true
 
 rm -rf "$lib_dir/__pycache__"
 rmdir "$lib_dir" 2>/dev/null || true
+rmdir "$config_dir/prompts/roles" 2>/dev/null || true
 rmdir "$config_dir/prompts" 2>/dev/null || true
 rmdir "$config_dir/mcp" 2>/dev/null || true
 rmdir "$config_dir/savings" 2>/dev/null || true

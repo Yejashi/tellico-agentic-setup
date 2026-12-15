@@ -1130,9 +1130,9 @@ Client side, on each user's own device:
 ~/.config/tellico-qwen/client.env
 ~/.config/tellico-qwen/lib/checks.sh
 ~/.config/tellico-qwen/opencode.json
-~/.config/tellico-qwen/prompts/orchestrate.md
-~/.config/tellico-qwen/prompts/worker.md
-~/.config/tellico-qwen/prompts/build.md
+~/.config/tellico-qwen/prompts/core.md
+~/.config/tellico-qwen/prompts/core-extended.md
+~/.config/tellico-qwen/prompts/roles/
 ~/.config/tellico-qwen/plugins/
 ~/.config/tellico-qwen/pi/
 ~/.config/tellico-qwen/crush/

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,11 @@ test("a fresh install contains every plugin the config names", t => {
   // What an install from before OpenCode 1 was dropped left behind.
   const installed = join(home, ".config/tellico-qwen");
   const legacy = ["tui.json", "plugins/tui/subagent-watch.js",
-    "plugins/compaction-guard/index.js", "plugins/compaction-guard/package.json"];
+    "plugins/compaction-guard/index.js", "plugins/compaction-guard/package.json",
+    // The per-agent prompts that core.md and prompts/roles/ replaced.
+    "prompts/build.md", "prompts/orchestrate.md", "prompts/worker.md",
+    // A Tellico skill this checkout no longer ships.
+    "opencode-home/skills/tellico-retired/SKILL.md"];
   for (const file of legacy) {
     mkdirSync(join(installed, file, ".."), { recursive: true });
     writeFileSync(join(installed, file), "old\n");
@@ -35,7 +39,7 @@ test("a fresh install contains every plugin the config names", t => {
   assert.equal(result.status, 0, result.stderr);
   const pluginDir = join(home, ".config/tellico-qwen/plugins");
   const named = config.plugin.map(entry => entry.replace("__TELLICO_PLUGIN_DIR__/", ""));
-  assert.deepEqual(named.sort(), ["disk-guard", "dispatch-balance", "loop-guard", "remote-control", "secret-guard"]);
+  assert.deepEqual(named.sort(), ["disk-guard", "dispatch-balance", "loop-guard", "remote-control", "secret-guard", "tellico-roles"]);
   for (const name of named) {
     for (const file of ["index.js", "package.json"]) {
       assert.ok(existsSync(join(pluginDir, name, file)), `${name}/${file} not installed`);
@@ -48,6 +52,22 @@ test("a fresh install contains every plugin the config names", t => {
   // empty AGENTS.md and a skills directory, nothing of the user's.
   assert.equal(readFileSync(join(installed, "opencode-home/AGENTS.md"), "utf8"), "");
   assert.ok(existsSync(join(installed, "opencode-home/skills")));
+  assert.ok(!existsSync(join(installed, "opencode-home/skills/tellico-retired")));
+  // Every skill this checkout ships, where OpenCode 2.5.0 discovers skills
+  // under OPENCODE_CONFIG_DIR, and the prompts and role tails the agents use.
+  const skills = readdirSync(join(root, "skills"));
+  assert.ok(skills.length > 0);
+  for (const name of skills) {
+    assert.equal(readFileSync(join(installed, "opencode-home/skills", name, "SKILL.md"), "utf8"),
+      readFileSync(join(root, "skills", name, "SKILL.md"), "utf8"), name);
+  }
+  for (const file of ["core.md", "core-extended.md", "roles/build.md", "roles/orchestrate.md", "roles/worker.md"]) {
+    assert.ok(existsSync(join(installed, "prompts", file)), file);
+  }
+  // tellico_check_config finds every plugin and prompt in place.
+  const check = spawnSync("sh", ["-c", '. "$1/lib/checks.sh"; tellico_check_config "$2"', "sh", root,
+    join(installed, "opencode.json")], { encoding: "utf8" });
+  assert.equal(check.status, 0, check.stderr);
   // And doctor's drift check finds every installed copy, none missing or stale.
   const drift = spawnSync("sh", ["-c",
     '. "$1/lib/checks.sh"; tellico_check_drift "$1" "$2" "$3"; echo "rc=$? stale=$tellico_drifted absent=$tellico_drift_absent"',
@@ -263,9 +283,20 @@ test("uninstall removes the isolated OpenCode directory and only its links to th
   writeFileSync(join(user, "cli.json"), "{}\n");
   const home = join(f.home, ".config/tellico-qwen/opencode-home");
   symlinkSync(join(user, "cli.json"), join(home, "cli.json"));  // as opencode-tellico links it
+  assert.ok(existsSync(join(home, "skills/tellico-review/SKILL.md")));
   f.uninstall();
   assert.ok(!existsSync(home));
   assert.equal(readFileSync(join(user, "cli.json"), "utf8"), "{}\n");
+});
+
+test("uninstall removes this setup's skills and leaves a skill someone else put there", t => {
+  const f = t3codeHome(t, {});
+  f.install();
+  const skills = join(f.home, ".config/tellico-qwen/opencode-home/skills");
+  mkdirSync(join(skills, "mine"));
+  writeFileSync(join(skills, "mine/SKILL.md"), "---\nname: mine\n---\n");
+  f.uninstall();
+  assert.deepEqual(readdirSync(skills), ["mine"]);
 });
 
 test("uninstall removes only an instance that still runs this setup's launcher", t => {

@@ -801,6 +801,18 @@ tellico_check_config() {
 $(sed -n 's|.*"\(/[^"]*/plugins/[^"]*\)".*|\1|p' "$tellico_config")
 EOF
 
+  # The prompt files the agents name and the role tails plugins/tellico-roles
+  # reads, beside the config. A missing role tail is skipped without a word,
+  # leaving that agent on the shared core alone, so it is reported here.
+  tellico_config_home=$(dirname "$tellico_config")
+  for tellico_config_prompt in core.md core-extended.md roles/build.md \
+    roles/orchestrate.md roles/worker.md; do
+    if [ ! -r "$tellico_config_home/prompts/$tellico_config_prompt" ]; then
+      echo "prompt not installed: $tellico_config_home/prompts/$tellico_config_prompt" >&2
+      tellico_config_ok=false
+    fi
+  done
+
   [ "$tellico_config_ok" = true ]
 }
 
@@ -1024,15 +1036,19 @@ tellico_hermes_fingerprint() {
 
 # Files installed byte for byte, at the same relative path on both sides.
 TELLICO_INSTALLED_COPIES='lib/checks.sh
-prompts/orchestrate.md
-prompts/worker.md
-prompts/build.md
+prompts/core.md
+prompts/core-extended.md
+prompts/roles/build.md
+prompts/roles/orchestrate.md
+prompts/roles/worker.md
 plugins/secret-guard/index.js
 plugins/secret-guard/package.json
 plugins/dispatch-balance/index.js
 plugins/dispatch-balance/package.json
 plugins/disk-guard/index.js
 plugins/disk-guard/package.json
+plugins/tellico-roles/index.js
+plugins/tellico-roles/package.json
 plugins/remote-control/index.js
 plugins/remote-control/protocol.js
 plugins/remote-control/package.json
@@ -1119,6 +1135,21 @@ EOF
     fi
     rm -f "$tellico_drift_tmp"
   fi
+
+  # This setup's skills, installed into the isolated OpenCode config
+  # directory rather than at the checkout's path, so they are not in
+  # TELLICO_INSTALLED_COPIES; copied verbatim, so a plain compare.
+  for tellico_drift_skill in "$tellico_drift_repo"/skills/*/SKILL.md; do
+    [ -f "$tellico_drift_skill" ] || continue
+    tellico_drift_name=${tellico_drift_skill%/SKILL.md}
+    tellico_drift_name=skills/${tellico_drift_name##*/}
+    tellico_drift_live="$tellico_drift_config/opencode-home/$tellico_drift_name/SKILL.md"
+    if [ ! -r "$tellico_drift_live" ]; then
+      tellico_drift_absent="$tellico_drift_absent $tellico_drift_name"
+    elif ! cmp -s "$tellico_drift_skill" "$tellico_drift_live"; then
+      tellico_drifted="$tellico_drifted $tellico_drift_name"
+    fi
+  done
 
   # Installed under a different path from the checkout's config/, so it is
   # not in TELLICO_INSTALLED_COPIES; copied verbatim, so a plain compare.

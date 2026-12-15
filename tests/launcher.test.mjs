@@ -503,8 +503,10 @@ test("TELLICO_T3CODE makes the built-in build agent build-tellico on the lead no
   for (const field of ["model", "variant", "temperature", "top_p", "steps"]) {
     assert.deepEqual(build[field], tellico[field], field);
   }
-  assert.equal(tellico.prompt, "{file:./prompts/build.md}");
-  assert.equal(build.prompt, `{file:${join(f.installed, "prompts/build.md")}}`);
+  // The same shared core as every Tellico agent; plugins/tellico-roles adds
+  // build-tellico's role tail to "build" under TELLICO_T3CODE.
+  assert.equal(tellico.prompt, "{file:./prompts/core.md}");
+  assert.equal(build.prompt, `{file:${join(f.installed, "prompts/core.md")}}`);
   // Only the denies: an agent-level allow would override t3code's approval modes.
   const denies = Object.fromEntries(Object.entries(tellico.permission).filter(([, rule]) => rule === "deny"));
   assert.deepEqual(build.permission, denies);
@@ -520,6 +522,43 @@ test("the t3code build agent takes --think and --steps, and is absent without TE
   assert.equal(build.variant, "low");
   assert.equal(build.steps, 50);
   assert.equal(f.run(["serve"]).captured.config.agent.build, undefined);
+});
+
+const TELLICO_AGENTS = ["build-tellico-0", "build-tellico-1", "orchestrate-tellico-0",
+  "orchestrate-tellico-1", "tellico-worker-0", "tellico-worker-1"];
+
+test("the lean prompt set, the default, leaves every agent on the installed core", t => {
+  const f = fixture(t);
+  for (const launch of [f.run(["0"]), f.run(["0", "--prompt-set", "lean"]), f.run(["0"], { TELLICO_PROMPT_SET: "lean" })]) {
+    assert.equal(launch.status, 0, launch.stderr);
+    for (const id of TELLICO_AGENTS) assert.equal(launch.captured.config.agent[id]?.prompt, undefined, id);
+  }
+});
+
+test("the full prompt set gives all six agents and t3code's build one identical prompt", t => {
+  const f = fixture(t);
+  const want = `{file:${join(f.installed, "prompts/core.md")}}\n\n{file:${join(f.installed, "prompts/core-extended.md")}}`;
+  for (const launch of [
+    f.run(["0", "--prompt-set", "full", "serve"], { TELLICO_T3CODE: "1" }),
+    f.run(["1", "--think", "low", "--steps", "40", "serve"], { TELLICO_PROMPT_SET: "full", TELLICO_T3CODE: "1" }),
+  ]) {
+    assert.equal(launch.status, 0, launch.stderr);
+    const agents = launch.captured.config.agent;
+    for (const id of [...TELLICO_AGENTS, "build"]) assert.equal(agents[id].prompt, want, id);
+  }
+  // The other per-launch settings ride in the same entry, and workers get
+  // only the prompt.
+  const tuned = f.run(["1", "--prompt-set", "full", "--think", "low", "--steps", "40"]).captured.config.agent;
+  assert.equal(tuned["build-tellico-1"].variant, "low");
+  assert.equal(tuned["build-tellico-1"].steps, 40);
+  assert.deepEqual(Object.keys(tuned["tellico-worker-0"]), ["prompt"]);
+});
+
+test("an unknown prompt set is refused", t => {
+  const f = fixture(t);
+  assert.equal(f.run(["0", "--prompt-set", "huge"]).status, 2);
+  assert.equal(f.run(["0"], { TELLICO_PROMPT_SET: "extended" }).status, 2);
+  assert.equal(f.run(["0", "--prompt-set"]).status, 2);
 });
 
 test("--version answers without touching the tunnel", t => {

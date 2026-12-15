@@ -18,6 +18,7 @@ connection=${TELLICO_CONNECTION:-}
 remote_control=${TELLICO_REMOTE_CONTROL:-}
 magic_context=${TELLICO_MAGIC_CONTEXT:-1}
 isolate=${TELLICO_ISOLATE:-1}
+prompt_set=${TELLICO_PROMPT_SET:-lean}
 # Exact version, never @latest: OpenCode 2 may remove an unpinned package
 # mid-session when a newer one appears, and the plugin's own updater is told
 # not to advance it (auto_update in config/magic-context.jsonc). 0.49.143 is
@@ -35,6 +36,7 @@ usage() {
 usage: opencode-tellico [0|1] [--orchestrate]
                         [--think LEVEL] [--steps N] [--no-magic-context]
                         [--connection tunnel|gateway] [--[no-]remote-control]
+                        [--prompt-set lean|full]
                         [OPENCODE_ARGS...]
 
 Starts OpenCode on build-tellico: one Tellico engineer that does the whole
@@ -72,6 +74,11 @@ history is summarised in the background by a hidden worker-slot session
 instead of in one blocking summary, and project memory persists across
 sessions. --no-magic-context restores OpenCode's own compaction for the
 session; see "Magic Context" in the README for what the plugin costs.
+
+Every Tellico agent starts from one shared prompt, prompts/core.md, so leads
+and workers send the same system prefix; each agent's role follows at the
+end. --prompt-set full appends prompts/core-extended.md to it for every agent:
+more guidance and worked examples, at more than twice the prompt's context.
 
 examples:
   opencode-tellico 0
@@ -151,11 +158,15 @@ environment:
   TELLICO_T3CODE   Set to 1 to make OpenCode's built-in build agent act as
                    build-tellico, for t3code, which always picks "build".
                    install.sh sets it on the instance it adds to t3code.
+  TELLICO_PROMPT_SET
+                   lean (the default) or full, as --prompt-set.
   TELLICO_ISOLATE  Set to 0 to let the session read your own
                    ~/.config/opencode (its opencode.json, agents, skills,
                    plugins, MCP servers, AGENTS.md) and ~/.claude/skills.
                    Unset, the session uses its own OpenCode config directory,
                    ~/.config/tellico-qwen/opencode-home, and none of them.
+                   This setup's tellico-* skills live there, so a session
+                   with TELLICO_ISOLATE=0 does not list them.
 
 Agents' shell commands get a non-interactive environment: PAGER, GIT_PAGER,
 GIT_EDITOR, EDITOR, PIP_PROGRESS_BAR, TQDM_DISABLE, NO_COLOR, npm_config_yes
@@ -232,6 +243,14 @@ while [ "$#" -gt 0 ]; do
       connection=$2
       shift 2
       ;;
+    --prompt-set)
+      if [ "$#" -lt 2 ]; then
+        echo 'opencode-tellico: --prompt-set requires lean or full' >&2
+        exit 2
+      fi
+      prompt_set=$2
+      shift 2
+      ;;
     --steps)
       if [ "$#" -lt 2 ]; then
         echo 'opencode-tellico: --steps requires a number' >&2
@@ -280,6 +299,15 @@ case $isolate in
   true|yes|on) isolate=1 ;;
   *)
     echo "opencode-tellico: TELLICO_ISOLATE must be 0 or 1, got '$isolate'" >&2
+    exit 2
+    ;;
+esac
+
+case $prompt_set in
+  lean|full) ;;
+  *)
+    echo "opencode-tellico: unknown prompt set '$prompt_set'" >&2
+    echo 'Use lean or full.' >&2
     exit 2
     ;;
 esac
@@ -600,7 +628,22 @@ esac
 # answers a background worker either. The TUI and serve keep it for the
 # leads: there a person, or the client on their behalf, can answer.
 #
-# One JSON object per agent carries all three settings, because a repeated key lets the
+# --prompt-set full gives every Tellico agent, workers included, the shared
+# core plus prompts/core-extended.md. The prompt is written once, here, and
+# used for all six agents and t3code's build, so the system prefix stays
+# byte-identical between leads and workers; the role tails come after it
+# from plugins/tellico-roles. Absolute paths, because in
+# OPENCODE_CONFIG_CONTENT a ./ path resolves against the working directory.
+# Lean, the default, leaves the installed prompt ({file:./prompts/core.md})
+# alone. The \n\n is a JSON escape: two newlines between the files.
+core_prompt="{file:${config_dir}/prompts/core.md}"
+prompt_override=
+if [ "$prompt_set" = full ]; then
+  prompt_override="${core_prompt}\\n\\n{file:${config_dir}/prompts/core-extended.md}"
+  core_prompt=$prompt_override
+fi
+
+# One JSON object per agent carries all four settings, because a repeated key lets the
 # later one silently replace the earlier.
 headless_run=0
 if [ "${1:-}" = run ]; then
@@ -608,10 +651,21 @@ if [ "${1:-}" = run ]; then
 fi
 think_overrides=""
 for tellico_agent in orchestrate-tellico-0 orchestrate-tellico-1 \
-  build-tellico-0 build-tellico-1; do
+  build-tellico-0 build-tellico-1 tellico-worker-0 tellico-worker-1; do
   tellico_fields=""
+  if [ -n "$prompt_override" ]; then
+    tellico_fields="\"prompt\":\"${prompt_override}\""
+  fi
+  case $tellico_agent in
+    tellico-worker-*)
+      if [ -n "$tellico_fields" ]; then
+        think_overrides="${think_overrides},\"${tellico_agent}\":{${tellico_fields}}"
+      fi
+      continue
+      ;;
+  esac
   if [ -n "$think" ]; then
-    tellico_fields="\"model\":\"tellico-${tellico_agent##*-}/${model_id}\",\"variant\":\"${think}\""
+    tellico_fields="${tellico_fields:+${tellico_fields},}\"model\":\"tellico-${tellico_agent##*-}/${model_id}\",\"variant\":\"${think}\""
   fi
   if [ -n "$steps" ]; then
     tellico_fields="${tellico_fields:+${tellico_fields},}\"steps\":${steps}"
@@ -713,7 +767,7 @@ fi
 t3code_build=
 case ${TELLICO_T3CODE:-0} in
   1|true|yes|on)
-    t3code_build=",\"build\":{\"description\":\"build-tellico on node ${node}, as t3code's build agent.\",\"model\":\"${model}\",\"variant\":\"${think:-medium}\",\"temperature\":0.5,\"top_p\":0.95,\"prompt\":\"{file:${config_dir}/prompts/build.md}\",\"steps\":${steps:-200},\"permission\":{\"task\":\"deny\",\"doom_loop\":\"deny\",\"execute\":\"deny\",\"automation_*\":\"deny\",\"classify\":\"deny\",\"generate_*\":\"deny\",\"opencode_*\":\"deny\"}}"
+    t3code_build=",\"build\":{\"description\":\"build-tellico on node ${node}, as t3code's build agent.\",\"model\":\"${model}\",\"variant\":\"${think:-medium}\",\"temperature\":0.5,\"top_p\":0.95,\"prompt\":\"${core_prompt}\",\"steps\":${steps:-200},\"permission\":{\"task\":\"deny\",\"doom_loop\":\"deny\",\"execute\":\"deny\",\"automation_*\":\"deny\",\"classify\":\"deny\",\"generate_*\":\"deny\",\"opencode_*\":\"deny\"}}"
     ;;
 esac
 

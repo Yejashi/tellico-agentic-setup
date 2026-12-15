@@ -517,7 +517,8 @@
     "__TELLICO_PLUGIN_DIR__/dispatch-balance",
     "__TELLICO_PLUGIN_DIR__/remote-control",
     "__TELLICO_PLUGIN_DIR__/loop-guard",
-    "__TELLICO_PLUGIN_DIR__/disk-guard"
+    "__TELLICO_PLUGIN_DIR__/disk-guard",
+    "__TELLICO_PLUGIN_DIR__/tellico-roles"
   ],
   "tool_output": {
     "max_lines": 300,
@@ -539,7 +540,7 @@
       "variant": "medium",
       "temperature": 0.5,
       "top_p": 0.95,
-      "prompt": "{file:./prompts/orchestrate.md}",
+      "prompt": "{file:./prompts/core.md}",
       "steps": 200,
       "permission": {
         "read": "allow",
@@ -572,7 +573,7 @@
       "variant": "medium",
       "temperature": 0.5,
       "top_p": 0.95,
-      "prompt": "{file:./prompts/orchestrate.md}",
+      "prompt": "{file:./prompts/core.md}",
       "steps": 200,
       "permission": {
         "read": "allow",
@@ -605,7 +606,7 @@
       "variant": "medium",
       "temperature": 0.5,
       "top_p": 0.95,
-      "prompt": "{file:./prompts/build.md}",
+      "prompt": "{file:./prompts/core.md}",
       "steps": 200,
       "permission": {
         "read": "allow",
@@ -634,7 +635,7 @@
       "variant": "medium",
       "temperature": 0.5,
       "top_p": 0.95,
-      "prompt": "{file:./prompts/build.md}",
+      "prompt": "{file:./prompts/core.md}",
       "steps": 200,
       "permission": {
         "read": "allow",
@@ -662,7 +663,7 @@
       "model": "tellico-0-worker/qwen3.8-27b-gsq-iq3s",
       "temperature": 0.5,
       "top_p": 0.95,
-      "prompt": "{file:./prompts/worker.md}",
+      "prompt": "{file:./prompts/core.md}",
       "steps": 200,
       "permission": {
         "*": "allow",
@@ -682,7 +683,7 @@
       "model": "tellico-1-worker/qwen3.8-27b-gsq-iq3s",
       "temperature": 0.5,
       "top_p": 0.95,
-      "prompt": "{file:./prompts/worker.md}",
+      "prompt": "{file:./prompts/core.md}",
       "steps": 200,
       "permission": {
         "*": "allow",

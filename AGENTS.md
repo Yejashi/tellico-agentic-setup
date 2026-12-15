@@ -116,7 +116,7 @@ that way and never inline a key into JSON or a unit file.
 
 ## Editing config or prompts does nothing until you install
 
-`config/opencode.json`, `pi/`, `crush/`, `hermes/`, `prompts/*.md` and the
+`config/opencode.json`, `pi/`, `crush/`, `hermes/`, `prompts/`, `skills/` and the
 `plugins/` files are templates.
 Every harness reads the installed copies under `~/.config/tellico-qwen/`.
 `config/opencode.json`, `pi/models.json` and `hermes/config.yaml` are
@@ -240,7 +240,7 @@ all of them.
   and Tellico chose that on 2026-10-14 because leads mishandled background
   bookkeeping (reports still owed, notifications mid-turn, the status file
   racing commits, one lead looping over it); that risk is back by necessity,
-  so `prompts/orchestrate.md` and `plugins/dispatch-balance` tell the lead
+  so `prompts/roles/orchestrate.md` and `plugins/dispatch-balance` tell the lead
   that a dispatch return is an acknowledgement, that the report arrives as a
   `<background-result>` message, not to poll, sleep or dispatch again to
   check, and to do independent work or end the turn naming what it waits
@@ -526,6 +526,24 @@ all of them.
   required pass on the final tree; repeat after affected edits/failures, or
   when the repository requires it. Verify acceptance boundaries, not just
   that a command or worker returned successfully.
+- **Prompts share one prefix.** All six Tellico agents' `prompt` is the
+  byte-identical `{file:./prompts/core.md}`, so leads and workers share the
+  server's prompt cache up to `<env>`; that file holds nothing per launch
+  (no node numbers, levels or modes). The role differences live in
+  `prompts/roles/{build,orchestrate,worker}.md`, which `plugins/tellico-roles`
+  sets as each agent's `instructions` through `context.agent.transform`
+  (rendered after `<env>`, subagents included; verified on 2.5.0), and on
+  t3code's `build` under `TELLICO_T3CODE`. That transform runs before
+  OpenCode adds the config's agents and `editor.update()` creates a missing
+  agent, so the plugin updates only ids the installed `opencode.json`
+  defines. `TELLICO_PROMPT_SET=full` (`--prompt-set full`) appends
+  `prompts/core-extended.md` per launch, one string for all six agents and
+  t3code's build, with absolute paths. `skills/tellico-*` install into
+  `opencode-home/skills/`, which 2.5.0 reads as
+  `<OPENCODE_CONFIG_DIR>/skills/<name>/SKILL.md` (verified 2026-12-15), so
+  only isolated sessions list them. Never put literal tool-call markup in a
+  prompt or skill (llama.cpp grammar false-trigger); `tests/prompts.test.mjs`
+  checks that and the files' size ceilings.
 - **The frontier lead is gone** (removed 2026-12-15, the user's decision):
   a hosted model leading the Qwen workers -- first the `claude-tellico` /
   `codex-tellico` MCP bridge, then `frontier-tellico` in OpenCode with
@@ -610,7 +628,7 @@ all of them.
   between leaving files behind and deleting transcripts.
 - Pi is a single-agent harness -- no subagents, no plan mode -- so `pi-tellico`
   is the counterpart of the default `build-tellico` session and there is nothing for
-  `prompts/orchestrate.md` or `plugins/dispatch-balance/` to do there. Do not
+  `prompts/roles/orchestrate.md` or `plugins/dispatch-balance/` to do there. Do not
   try to rebuild the lead/worker split in it.
 - `pi/APPEND_SYSTEM.md`, not `SYSTEM.md`: pi's `SYSTEM.md` *replaces* its own
   system prompt, which would throw away everything it says about its own tools.

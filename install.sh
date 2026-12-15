@@ -412,7 +412,7 @@ crushrc="$config_home/crush/crushrc"
 # directory per lead node; see hermes/config.yaml.
 hermes_dir="$config_dir/hermes"
 
-mkdir -p "$config_dir/prompts" "$config_dir/lib" "$plugin_dir/tui-v2/subagents" \
+mkdir -p "$config_dir/prompts/roles" "$config_dir/lib" "$plugin_dir/tui-v2/subagents" \
   "$plugin_dir/secret-guard" "$plugin_dir/dispatch-balance" \
   "$pi_dir/extensions/secret-guard" \
   "$crush_dir/hooks" "$hermes_dir/node0" "$hermes_dir/node1" "$bin_dir" \
@@ -474,9 +474,36 @@ mv "$config_tmp" "$config_dir/opencode.json"
 chmod 600 "$config_dir/opencode.json"
 trap - EXIT HUP INT TERM
 install -m 644 "$script_dir/lib/checks.sh" "$config_dir/lib/checks.sh"
-install -m 600 "$script_dir/prompts/orchestrate.md" "$config_dir/prompts/orchestrate.md"
-install -m 600 "$script_dir/prompts/worker.md" "$config_dir/prompts/worker.md"
-install -m 600 "$script_dir/prompts/build.md" "$config_dir/prompts/build.md"
+# Every Tellico agent's prompt is core.md (core-extended.md is appended for
+# --prompt-set full); plugins/tellico-roles adds each agent's role tail from
+# prompts/roles/. The per-agent prompts that came before them are removed.
+install -m 600 "$script_dir/prompts/core.md" "$config_dir/prompts/core.md"
+install -m 600 "$script_dir/prompts/core-extended.md" "$config_dir/prompts/core-extended.md"
+for role in build orchestrate worker; do
+  install -m 600 "$script_dir/prompts/roles/$role.md" "$config_dir/prompts/roles/$role.md"
+done
+rm -f "$config_dir/prompts/orchestrate.md" "$config_dir/prompts/worker.md" \
+  "$config_dir/prompts/build.md"
+# This setup's own skills, in the isolated OpenCode config directory, where
+# OpenCode 2.5.0 discovers <OPENCODE_CONFIG_DIR>/skills/<name>/SKILL.md
+# (verified 2026-12-15). They are listed only in isolated sessions:
+# TELLICO_ISOLATE=0 reads the user's own ~/.config/opencode instead, and
+# nothing is installed there. A tellico-* skill this checkout no longer ships
+# is taken out; any other skill in that directory is left alone.
+for skill_dir in "$config_dir/opencode-home/skills"/tellico-*; do
+  [ -d "$skill_dir" ] || continue
+  if [ ! -f "$script_dir/skills/${skill_dir##*/}/SKILL.md" ]; then
+    rm -f "$skill_dir/SKILL.md"
+    rmdir "$skill_dir" 2>/dev/null || true
+  fi
+done
+for skill_file in "$script_dir"/skills/*/SKILL.md; do
+  [ -f "$skill_file" ] || continue
+  skill_name=${skill_file%/SKILL.md}
+  skill_name=${skill_name##*/}
+  mkdir -p "$config_dir/opencode-home/skills/$skill_name"
+  install -m 644 "$skill_file" "$config_dir/opencode-home/skills/$skill_name/SKILL.md"
+done
 # The frontier lead -- a hosted model leading the Qwen workers -- is gone:
 # first claude-tellico and codex-tellico (an MCP bridge, removed 2026-11-14),
 # then frontier-tellico in OpenCode with its guard, its prompt,
@@ -505,7 +532,7 @@ rmdir "$config_dir/mcp" "$config_dir/savings" "$config_dir/frontier" \
 # OpenCode loads these itself, with its own bundled runtime: no npm install
 # and no build step. They enforce what the prompts can only ask for. Each is a
 # directory with a package.json because OpenCode 2 refuses a bare plugin file.
-for plugin in secret-guard dispatch-balance disk-guard; do
+for plugin in secret-guard dispatch-balance disk-guard tellico-roles; do
   # A plugin new since the last install has no directory yet.
   mkdir -p "$plugin_dir/$plugin"
   install -m 644 "$script_dir/plugins/$plugin/index.js" "$plugin_dir/$plugin/index.js"
