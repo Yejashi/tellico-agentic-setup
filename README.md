@@ -403,13 +403,51 @@ Workers always run in the background on OpenCode 2.5: a dispatch returns at
 once with the worker's session ID, the lead can keep working, and each report
 arrives later as a message that starts the lead's next turn -- in the TUI, in
 `serve` and in `opencode run` alike. There is no foreground mode left to
-choose. The dispatch plugin reminds the lead that a dispatch return is an
-acknowledgement, not a finished task.
+choose. The dispatch plugin tells the orchestrate lead (and only it) that a
+dispatch return is an acknowledgement, not a finished task; that each report
+arrives as a `<background-result>` message; and that it should do
+independent work or end its turn rather than poll, sleep or dispatch again to
+check on a worker.
 
 For consecutive slices in the same subsystem, the prompt allows resuming the
 worker session by passing the `sessionID` its dispatch returned.
 Use a fresh session for unrelated work or stale/crowded context. This can avoid
 repeated orientation but does not guarantee prompt-cache reuse.
+
+### What a session reads, and what it is offered
+
+A Tellico session does not load your personal OpenCode or Claude Code setup.
+OpenCode would otherwise read `~/.config/opencode` -- your `opencode.json`,
+agents, commands, skills, plugins, MCP servers and `AGENTS.md` -- and
+`~/.claude/skills` into every session; on one device that was 3,700 tokens on
+every request, written for other models. So `opencode-tellico` (the TUI,
+`run`, and `serve` for VS Code, t3code and the phone) points OpenCode at its
+own configuration directory, `~/.config/tellico-qwen/opencode-home`, and
+turns Claude Code skills off. That directory holds an empty `AGENTS.md`
+(which keeps `~/.claude/CLAUDE.md` out too), a `skills/` directory for this
+setup's skills, and links to your TUI settings -- `cli.json` (keybinds, TUI
+plugins), `tui-preferences.jsonc` and `themes` -- which change only what you
+see. A project's own `opencode.json`, `AGENTS.md`, `CLAUDE.md` and
+`.opencode/skills` still apply; its `.claude/skills` do not. Your sign-ins
+are unaffected.
+
+```sh
+TELLICO_ISOLATE=0 opencode-tellico   # one session with your own config loaded
+```
+
+The agents are not offered OpenCode's Code Mode (`execute` and its
+automation, image, video and OpenCode-management tools), which has no backend
+here and costs about 1,000 tokens a request. Workers are not offered the
+`question` tool, since nobody can answer a background worker, and in
+`opencode-tellico run` neither are the leads.
+
+Shell commands an agent runs get a non-interactive environment, so nothing
+waits for a keypress or fills the context with progress bars and colour:
+`PAGER=cat`, `GIT_PAGER=cat`, `GIT_EDITOR=true`, `EDITOR=true`,
+`PIP_PROGRESS_BAR=off`, `TQDM_DISABLE=1`, `NO_COLOR=1`,
+`npm_config_yes=true` and `DEBIAN_FRONTEND=noninteractive`. Each is set
+only when you have not set it yourself. With no `VISUAL` or `EDITOR` of
+your own, the TUI's external-editor key therefore opens nothing.
 
 ### Measuring agent overhead
 
@@ -608,18 +646,25 @@ It is on by default, but it has measured costs worth knowing:
   spend its output budget on reasoning the way OpenCode's own summary once
   did. The quiet model does not cover it: the launcher assigns that only to
   OpenCode's compaction, summary and title agents.
-- **Every request pays for it.** The plugin's guidance block is about 1,400
-  tokens in its full form and the five `ctx_*` tool schemas about 2,500 more,
-  on every lead and worker request. The installed config picks the `light`
-  preset; the tools stay.
+- **Every request pays for it.** With the installed `light` preset the
+  plugin adds about 3,050 tokens to every lead request (a 1,000-token
+  guidance block and 2,000 tokens of five `ctx_*` tool schemas) and about
+  1,500 to every worker request (measured on OpenCode 2.5.0 with 0.49.143).
 - **Workers lose compaction.** Turning OpenCode's compaction off is global to
   the session, and the plugin's own feature matrix gives subagents no
   historian and no compartments, only rule-based drops and an overflow
   refusal. A long worker run has less protection than it does today.
-- **Its cache deferral was designed for paid prompt caching.** Drops wait
-  until the plugin assumes the provider's cached prefix has expired. On
-  llama.cpp the prefix cache is a slot's KV state, which another user's
-  request evicts at any time, so the wait may buy nothing.
+- **Its cache deferral was designed for paid prompt caching.** By default
+  drops wait until the plugin assumes the provider's cached prefix has
+  expired after a few idle minutes, and then rewrite history. On llama.cpp
+  the prefix cache is a slot's KV state, which lasts until another request
+  needs the slot, so a timed rewrite only forces a full re-read. The
+  installed config sets `cache_ttl` to `never` (history is rewritten only
+  when the window needs it) and starts summarising at 70% of the usable
+  window rather than 65%.
+- **The version matters.** It is pinned at 0.49.143. Under 0.47.0 on
+  OpenCode 2.5.0 the historian returned nothing, its completion kept waking
+  the lead, and it ran at the highest thinking level.
 - **The package comes from npm.** OpenCode fetches
   `@cortexkit/opencode-magic-context` itself on first use, which needs the
   network; the version is pinned in `bin/opencode-tellico` because OpenCode 2
@@ -1086,6 +1131,7 @@ Client side, on each user's own device:
 ~/.config/tellico-qwen/hermes/node0/config.yaml
 ~/.config/tellico-qwen/hermes/node1/config.yaml
 ~/.config/tellico-qwen/magic-context.jsonc
+~/.config/tellico-qwen/opencode-home/
 ~/.config/tellico-qwen/api-key
 ~/.local/bin/opencode-tellico
 ~/.local/bin/pi-tellico

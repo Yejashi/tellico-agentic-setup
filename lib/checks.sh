@@ -636,7 +636,7 @@ tellico_check_opencode_version() {
 }
 
 # OpenCode 2's CLI config overlay that adds one TUI plugin directory to the
-# user's own "plugins" list, on stdout; nothing when that list cannot be read
+# user's own "plugins" list (its relative entries made absolute), on stdout; nothing when that list cannot be read
 # safely, so the caller can skip the plugin rather than drop the user's. The
 # overlay replaces arrays wholesale, which is why the user's list is copied in.
 tellico_cli_plugin_overlay() {
@@ -647,7 +647,7 @@ tellico_cli_plugin_overlay() {
   fi
   command -v python3 >/dev/null 2>&1 || return 0
   python3 - "$tellico_cli_file" "$1" <<'TELLICO_PY' 2>/dev/null || true
-import json, re, sys
+import json, os, re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
 # cli.json is JSONC: drop // and /* */ comments outside strings, and trailing
 # commas, before a strict parse. Anything stranger fails the parse, and then
@@ -671,6 +671,14 @@ config = json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)) or "{}")
 plugins = config.get("plugins", []) if isinstance(config, dict) else None
 if not isinstance(plugins, list):
     sys.exit(1)
+# A relative path in cli.json means "next to this file", but the launcher
+# points OpenCode at its own config directory, where cli.json is a symlink
+# and the path would miss. So "./" and "../" entries are made absolute
+# against the user's directory; npm specs and absolute paths are kept.
+base = os.path.dirname(os.path.abspath(sys.argv[1]))
+plugins = [os.path.normpath(os.path.join(base, p))
+           if isinstance(p, str) and p.startswith(("./", "../")) else p
+           for p in plugins]
 if sys.argv[2] not in plugins:
     plugins = plugins + [sys.argv[2]]
 print(json.dumps({"plugins": plugins}))

@@ -556,7 +556,13 @@
           "tellico-worker-0": "allow",
           "tellico-worker-1": "allow"
         },
-        "doom_loop": "deny"
+        "doom_loop": "deny",
+        "external_directory": "allow",
+        "execute": "deny",
+        "automation_*": "deny",
+        "classify": "deny",
+        "generate_*": "deny",
+        "opencode_*": "deny"
       }
     },
     "orchestrate-tellico-1": {
@@ -583,7 +589,13 @@
           "tellico-worker-0": "allow",
           "tellico-worker-1": "allow"
         },
-        "doom_loop": "deny"
+        "doom_loop": "deny",
+        "external_directory": "allow",
+        "execute": "deny",
+        "automation_*": "deny",
+        "classify": "deny",
+        "generate_*": "deny",
+        "opencode_*": "deny"
       }
     },
     "build-tellico-0": {
@@ -606,7 +618,13 @@
         "websearch": "allow",
         "lsp": "allow",
         "task": "deny",
-        "doom_loop": "deny"
+        "doom_loop": "deny",
+        "external_directory": "allow",
+        "execute": "deny",
+        "automation_*": "deny",
+        "classify": "deny",
+        "generate_*": "deny",
+        "opencode_*": "deny"
       }
     },
     "build-tellico-1": {
@@ -629,7 +647,13 @@
         "websearch": "allow",
         "lsp": "allow",
         "task": "deny",
-        "doom_loop": "deny"
+        "doom_loop": "deny",
+        "external_directory": "allow",
+        "execute": "deny",
+        "automation_*": "deny",
+        "classify": "deny",
+        "generate_*": "deny",
+        "opencode_*": "deny"
       }
     },
     "tellico-worker-0": {
@@ -643,7 +667,13 @@
       "permission": {
         "*": "allow",
         "task": "deny",
-        "doom_loop": "deny"
+        "doom_loop": "deny",
+        "question": "deny",
+        "execute": "deny",
+        "automation_*": "deny",
+        "classify": "deny",
+        "generate_*": "deny",
+        "opencode_*": "deny"
       }
     },
     "tellico-worker-1": {
@@ -657,7 +687,13 @@
       "permission": {
         "*": "allow",
         "task": "deny",
-        "doom_loop": "deny"
+        "doom_loop": "deny",
+        "question": "deny",
+        "execute": "deny",
+        "automation_*": "deny",
+        "classify": "deny",
+        "generate_*": "deny",
+        "opencode_*": "deny"
       }
     }
   },

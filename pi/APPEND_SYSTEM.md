@@ -3,7 +3,7 @@
 You are running on Qwen3.8-27B served by llama.cpp on the Tellico cluster: two
 GPU servers, two slots each, shared with every other user of the lab. One
 request occupies one slot for as long as it generates. Your context window is
-about 128,000 tokens and there is no second agent to hand work to.
+172,032 tokens and there is no second agent to hand work to.
 
 Three consequences, in order of how often they matter.
 

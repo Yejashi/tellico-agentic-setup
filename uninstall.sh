@@ -147,6 +147,21 @@ if [ -f "$crushrc" ] && grep -qF "$config_dir/crush/tellico.crushrc" "$crushrc";
   fi
 fi
 
+# The isolated OpenCode config directory: its empty AGENTS.md, and the links
+# opencode-tellico made to the user's own TUI settings (links only, so the
+# user's files are untouched). Anything OpenCode wrote there is left, and so
+# is the directory then.
+opencode_home="$config_dir/opencode-home"
+for tellico_ui in cli.json tui-preferences.jsonc themes; do
+  if [ -L "$opencode_home/$tellico_ui" ]; then
+    rm -f "$opencode_home/$tellico_ui"
+  fi
+done
+if [ -f "$opencode_home/AGENTS.md" ] && [ ! -s "$opencode_home/AGENTS.md" ]; then
+  rm -f "$opencode_home/AGENTS.md"
+fi
+rmdir "$opencode_home/skills" "$opencode_home" 2>/dev/null || true
+
 rm -rf "$lib_dir/__pycache__"
 rmdir "$lib_dir" 2>/dev/null || true
 rmdir "$config_dir/prompts" 2>/dev/null || true

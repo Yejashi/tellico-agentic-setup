@@ -238,9 +238,10 @@ all of them.
   bookkeeping (reports still owed, notifications mid-turn, the status file
   racing commits, one lead looping over it); that risk is back by necessity,
   so `prompts/orchestrate.md` and `plugins/dispatch-balance` tell the lead
-  that a dispatch return is an acknowledgement, to keep every sessionID until
-  its report lands, and to end a turn naming what it waits for rather than
-  polling.
+  that a dispatch return is an acknowledgement, that the report arrives as a
+  `<background-result>` message, not to poll, sleep or dispatch again to
+  check, and to do independent work or end the turn naming what it waits
+  for.
 - The lead and same-numbered worker share a node. Prefer the far worker while
   the lead is generating, but other users may occupy either server. Current
   measurements show aggregate gains for two requests on the 2026-10-11 engine;
@@ -249,9 +250,12 @@ all of them.
   `sessionID` its dispatch returned. Use a fresh session for unrelated work
   or stale/crowded context; continuity is not a cache guarantee.
 - `plugins/dispatch-balance` adds one fixed system line describing
-  background dispatch -- the same text on every request, so the system prompt
-  stays cacheable -- and never nudges serial dispatch, unequal task sizes or
-  idle workers. Optional `TELLICO_AGENT_TRACE` writes metadata-only
+  background dispatch, to the orchestrate leads only (it reads the context
+  hook's `agent`; build leads and workers have no subagent tool) -- the same
+  text on every request, so the system prompt stays cacheable -- and never
+  nudges serial dispatch, unequal task sizes or idle workers. The same hook
+  drops `opencode_worktree_remove` from the tool list (see Tool
+  permissions). Optional `TELLICO_AGENT_TRACE` writes metadata-only
   tool/dispatch timing to an absolute JSONL path; no prompts, arguments or
   outputs. A dispatch's duration is its acknowledgement, not the worker's run
   (`completion_observable: false`). It is not model timing, real node
@@ -343,6 +347,53 @@ all of them.
 - `bin/opencode-tellico` selects the lead node and injects runtime config via
   `OPENCODE_CONFIG_CONTENT`. OpenCode's interactive command rejects `--model`,
   so the model and lead agent must travel through that env var.
+- **Isolation.** A Tellico session must not read the user's personal OpenCode
+  or Claude Code setup. OpenCode 2 loads `~/.config/opencode` (its
+  `opencode.json`, agents, commands, skills, plugins, MCP servers and
+  `AGENTS.md`) and `~/.claude/skills` into every session; on this device on
+  2026-12-15 that was +3,729 tokens on every request (15 Claude Code skills,
+  4 OpenCode skills, an MCP server's instructions) plus an MCP process per
+  session. So every launch path of `bin/opencode-tellico` -- TUI, `run`,
+  `serve` for VS Code, t3code and the relay -- exports
+  `OPENCODE_CONFIG_DIR=~/.config/tellico-qwen/opencode-home` (it *replaces*
+  the global config directory on 2.5.0; measured within 2 tokens of a clean
+  device) and `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1`. Never use
+  `OPENCODE_DISABLE_CLAUDE_CODE` or `_PROMPT` instead: they also drop the
+  project's own `CLAUDE.md`. Known cost: `_SKILLS` hides a repository's
+  `.claude/skills` too (its `.opencode/skills` still load). `opencode-home`
+  belongs to this setup: `install.sh` creates it with an empty `AGENTS.md`,
+  which shadows `~/.claude/CLAUDE.md` (~45 tokens of header), and `skills/`
+  for Tellico's own skills, and nothing personal goes in it. The TUI reads
+  its own settings from the same directory, so the launcher links the user's
+  `cli.json`, `tui-preferences.jsonc` and `themes` in from
+  `~/.config/opencode` -- display-only, never sent to the model -- and
+  never `plugins/`, whose server plugins would load into the session.
+  `tellico_cli_plugin_overlay` makes the user's relative TUI plugin paths
+  absolute, since they would otherwise resolve next to the symlink.
+  `TELLICO_ISOLATE=0` turns all of it off for one launch.
+- **Tool permissions.** Every Tellico agent in `config/opencode.json` denies
+  OpenCode 2.5's Code Mode: `execute` *and* its namespaces
+  (`automation_*`, `classify`, `generate_*`, `opencode_*`). Denying
+  `execute` alone turns its 28 namespaced tools into direct ones (+3.9k
+  tokens); both together take a build lead from 4,924 to 4,057 tokens
+  (measured 2026-12-15). `opencode_worktree_remove` is gated by `edit`, so
+  no rule hides it; `plugins/dispatch-balance` drops it from each request's
+  tool list (-134 tokens, a trim, not a guard). The workers deny `question`
+  (372 tokens; nobody answers a background worker), and a `run` launch
+  denies it to the four primaries per launch, because `run` rejects it
+  anyway; the TUI and `serve` keep it for leads. Leads state
+  `external_directory: allow`, which is today's behaviour: `ask` would be
+  rejected outright in `run` and `serve`. A `"*": "deny"` allowlist was
+  measured too (3,405) and not adopted here: it also hides `ctx_*` unless
+  listed and every skill not named `tellico-*`.
+- **Agent shells are non-interactive.** The launcher sets `PAGER=cat`,
+  `GIT_PAGER=cat`, `GIT_EDITOR=true`, `EDITOR=true`,
+  `PIP_PROGRESS_BAR=off`, `TQDM_DISABLE=1`, `NO_COLOR=1`,
+  `npm_config_yes=true` and `DEBIAN_FRONTEND=noninteractive` for the
+  session, each only when the user has not set it (empty counts as set). A
+  pager or editor otherwise hangs a shell tool until its timeout, and
+  progress bars and colour fill the context with escape codes. `CI` is
+  deliberately not set: tools change behaviour under it, not only output.
 - `opencode-tellico serve` runs OpenCode 2's headless API server with that
   same runtime config and no TUI; it is the whole interface of the separate
   `tellico-vscode` extension, which spawns it per window with a random
@@ -495,9 +546,21 @@ all of them.
   that path to the installed copy and never overwrites a user's own file
   there; `doctor.sh` reports which is in use. With it on, OpenCode's
   compaction is off for the whole session, workers included, and
-  `compaction.reserved` is inert. The per-request cost is about 1,400 tokens
-  of guidance in the `full` preset (the installed config picks `light`) plus
-  about 2,500 tokens of `ctx_*` tool schemas.
+  `compaction.reserved` is inert. The per-request cost, measured on 2.5.0
+  with 0.49.143 and the installed `light` preset, is about 1,000 tokens of
+  guidance plus 2,000 of `ctx_*` tool schemas on a lead (+3.05k) and about
+  1.5k on a worker (three `ctx_*` tools).
+  The version is pinned at **0.49.143**: under 0.47.0 on OpenCode 2.5.0 the
+  historian's child session returned no output ("Historian returned no
+  assistant output"), its completion woke the lead as a background result
+  again and again (16 historian runs, 16 woken lead turns in one turn of a
+  stub session), and it ran at xhigh despite `variant: off`. 0.49.143 fixed
+  all three. `config/magic-context.jsonc` also sets `cache_ttl: never` --
+  with a TTL the plugin rewrites history when it guesses the provider cache
+  went cold (a 15 s TTL broke the cached prefix at message 4; `never` did
+  not), but a llama.cpp slot keeps its prompt until it is reused -- and
+  `execute_threshold_percentage: 70` (of the plugin's usable window, 139,264
+  here) instead of 65.
 - Under pi it is `npm:@cortexkit/pi-magic-context` in `pi/settings.json`'s
   `packages`; pi installs it into `~/.config/tellico-qwen/pi/npm` on the
   next start, and the extension cancels pi's own compaction itself, so

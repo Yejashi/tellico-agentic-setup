@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,11 @@ gatewayUrl: process.env.TELLICO_CONNECTION_GATEWAY_URL,
 remoteControl: process.env.TELLICO_REMOTE_CONTROL,
 relayUrl: process.env.TELLICO_RELAY_URL,
 relayKeyFile: process.env.TELLICO_RELAY_KEY_FILE,
-cli: process.env.OPENCODE_CLI_CONFIG_CONTENT
+cli: process.env.OPENCODE_CLI_CONFIG_CONTENT,
+configDir: process.env.OPENCODE_CONFIG_DIR,
+noClaudeSkills: process.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS,
+env: Object.fromEntries(["PAGER","GIT_PAGER","GIT_EDITOR","EDITOR","PIP_PROGRESS_BAR","TQDM_DISABLE","NO_COLOR","npm_config_yes","DEBIAN_FRONTEND","CI"]
+  .map(name => [name, process.env[name]]))
 }));`);
   writeFileSync(join(bin, "opencode"), '#!/bin/sh\nexec "$TELLICO_TEST_NODE" "$TELLICO_TEST_CAPTURE" "$@"\n', { mode: 0o755 });
   const env = { PATH: bin + ":" + process.env.PATH, XDG_CONFIG_HOME: configHome,
@@ -49,6 +53,7 @@ cli: process.env.OPENCODE_CLI_CONFIG_CONTENT
     TELLICO_TEST_CAPTURE: capture };
   return {
     dir,
+    configHome,
     installed,
     run(args = [], extraEnv = {}) {
       const result = spawnSync("sh", [join(bin, "opencode-tellico"), ...args], {
@@ -379,6 +384,13 @@ test("magic-context refuses to start without the plugin's config", t => {
   assert.equal(f.run(["0", "--no-magic-context"]).status, 0);
 });
 
+test("Magic Context is pinned to 0.49.143, the first release that works on OpenCode 2.5", () => {
+  // 0.47.0's historian returned nothing on 2.5.0 and woke the lead repeatedly.
+  const launcher = readFileSync(join(root, "bin/opencode-tellico"), "utf8");
+  assert.deepEqual(launcher.match(/@cortexkit\/opencode-magic-context@[\d.]+/g),
+    ["@cortexkit/opencode-magic-context@0.49.143"]);
+});
+
 test("pi loads the same pinned Magic Context version as opencode-tellico", () => {
   const settings = JSON.parse(readFileSync(join(root, "pi/settings.json"), "utf8"));
   const launcher = readFileSync(join(root, "bin/opencode-tellico"), "utf8");
@@ -412,6 +424,10 @@ test("the magic-context template points its historian at worker providers withou
   assert.equal(mc.prompt_surface.default, "light");
   assert.equal(mc.auto_update, false);
   assert.equal(mc.dreamer, undefined);
+  // On llama.cpp a slot keeps its prompt until it is needed, so a cache
+  // time-to-live only makes the plugin rewrite history on a timer.
+  assert.equal(mc.cache_ttl, "never");
+  assert.equal(mc.execute_threshold_percentage, 70);
 });
 
 // --- remote control ----------------------------------------------------------
@@ -490,7 +506,9 @@ test("TELLICO_T3CODE makes the built-in build agent build-tellico on the lead no
   assert.equal(tellico.prompt, "{file:./prompts/build.md}");
   assert.equal(build.prompt, `{file:${join(f.installed, "prompts/build.md")}}`);
   // Only the denies: an agent-level allow would override t3code's approval modes.
-  assert.deepEqual(build.permission, { task: tellico.permission.task, doom_loop: tellico.permission.doom_loop });
+  const denies = Object.fromEntries(Object.entries(tellico.permission).filter(([, rule]) => rule === "deny"));
+  assert.deepEqual(build.permission, denies);
+  assert.equal(build.permission.execute, "deny");
   assert.equal(captured.config.agent["build-tellico-1"], undefined);
   assert.deepEqual(captured.args, ["serve", "--hostname=127.0.0.1", "--port=4123"]);
 });
@@ -584,3 +602,155 @@ test("a run opened on a worker gets the worker provider and the workers' level",
   assert.equal(model(own), "x/y");
 });
 
+
+// --- isolation ---------------------------------------------------------------
+
+// OpenCode 2 reads ~/.config/opencode and ~/.claude/skills into every session
+// (3,729 tokens per request on one device, 2026-12-15). Every way the
+// launcher starts OpenCode points it at this setup's own directory instead.
+test("every launch reads this setup's own OpenCode config directory, not the user's", t => {
+  const f = fixture(t);
+  const home = join(f.installed, "opencode-home");
+  for (const args of [["0"], ["0", "run", "hi"], ["serve", "--port", "4123"], ["1", "--orchestrate"]]) {
+    const { captured, status } = f.run(args);
+    assert.equal(status, 0, args.join(" "));
+    assert.equal(captured.configDir, home, args.join(" "));
+    assert.equal(captured.noClaudeSkills, "1", args.join(" "));
+  }
+  // t3code's and VS Code's servers are "serve" launches too.
+  assert.equal(f.run(["serve"], { TELLICO_T3CODE: "1" }).captured.configDir, home);
+  // An empty AGENTS.md (it shadows ~/.claude/CLAUDE.md) and a skills directory.
+  assert.equal(readFileSync(join(home, "AGENTS.md"), "utf8"), "");
+  assert.ok(lstatSync(join(home, "skills")).isDirectory());
+});
+
+test("the user's TUI settings are linked in, and nothing that reaches the model", t => {
+  const f = fixture(t);
+  const user = join(f.configHome, "opencode");
+  mkdirSync(join(user, "themes"), { recursive: true });
+  mkdirSync(join(user, "plugins"));
+  mkdirSync(join(user, "skill"));
+  for (const name of ["cli.json", "tui-preferences.jsonc", "opencode.json", "AGENTS.md"]) {
+    writeFileSync(join(user, name), "{}\n");
+  }
+  const home = join(f.installed, "opencode-home");
+  assert.equal(f.run(["0"]).status, 0);
+  for (const name of ["cli.json", "tui-preferences.jsonc", "themes"]) {
+    assert.equal(readlinkSync(join(home, name)), join(user, name), name);
+  }
+  for (const name of ["plugins", "skill", "opencode.json"]) {
+    assert.ok(!existsSync(join(home, name)), name);
+  }
+  // The empty AGENTS.md is this setup's, never the user's.
+  assert.ok(!lstatSync(join(home, "AGENTS.md")).isSymbolicLink());
+  // A second launch keeps what is there, a file of its own included.
+  rmSync(join(home, "themes"));
+  writeFileSync(join(home, "themes"), "mine\n");
+  writeFileSync(join(home, "AGENTS.md"), "kept\n");
+  assert.equal(f.run(["0"]).status, 0);
+  assert.equal(readFileSync(join(home, "themes"), "utf8"), "mine\n");
+  assert.equal(readFileSync(join(home, "AGENTS.md"), "utf8"), "kept\n");
+});
+
+test("TELLICO_ISOLATE=0 leaves OpenCode on the user's own config", t => {
+  const f = fixture(t);
+  for (const value of ["0", "off"]) {
+    const { captured } = f.run(["0"], { TELLICO_ISOLATE: value });
+    assert.equal(captured.configDir, undefined);
+    assert.equal(captured.noClaudeSkills, undefined);
+  }
+  assert.ok(!existsSync(join(f.installed, "opencode-home")));
+  assert.equal(f.run(["0"], { TELLICO_ISOLATE: "maybe" }).status, 2);
+});
+
+test("a directory that cannot be made is reported, and the session still starts", t => {
+  const f = fixture(t);
+  writeFileSync(join(f.installed, "opencode-home"), "not a directory\n");
+  const launch = f.run(["0"]);
+  assert.equal(launch.status, 0);
+  assert.equal(launch.captured.configDir, undefined);
+  assert.match(launch.stderr, /cannot set up .*opencode-home/);
+});
+
+// The real overlay helper, not the fixture's stub: under isolation cli.json is
+// a symlink in another directory, so a relative plugin path would miss.
+test("the CLI overlay keeps the user's plugins, with relative paths made absolute", t => {
+  const dir = mkdtempSync(join(tmpdir(), "tellico-overlay-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "opencode"));
+  writeFileSync(join(dir, "opencode/cli.json"), `{
+  // JSONC, as OpenCode writes it
+  "keybinds": { "diff.open": "<leader>v" },
+  "plugins": ["./plugins/token-tracker.tsx", "../shared/x.tsx", "npm-plugin@1.0.0", "/abs/y.tsx",],
+}`);
+  const overlay = () => spawnSync("sh", ["-c", '. "$1/lib/checks.sh"; tellico_cli_plugin_overlay /panel', "sh", root],
+    { env: { ...process.env, XDG_CONFIG_HOME: dir }, encoding: "utf8" }).stdout;
+  assert.deepEqual(JSON.parse(overlay()).plugins, [join(dir, "opencode/plugins/token-tracker.tsx"),
+    join(dir, "shared/x.tsx"), "npm-plugin@1.0.0", "/abs/y.tsx", "/panel"]);
+  rmSync(join(dir, "opencode/cli.json"));
+  assert.deepEqual(JSON.parse(overlay()), { plugins: ["/panel"] });
+  writeFileSync(join(dir, "opencode/cli.json"), "{ not json");
+  assert.equal(overlay(), "");
+});
+
+// --- tools -------------------------------------------------------------------
+
+test("Code Mode is hidden by its namespaces, never by denying execute alone", () => {
+  // execute denied alone turns its 28 namespaced tools into direct ones
+  // (+3.9k tokens, measured on 2.5.0); denying the namespaces too removes them.
+  for (const [name, agent] of Object.entries(config.agent)) {
+    if (!/tellico/.test(name)) continue;
+    const rules = agent.permission;
+    assert.equal(rules.execute, "deny", name);
+    for (const pattern of ["automation_*", "classify", "generate_*", "opencode_*"]) {
+      assert.equal(rules[pattern], "deny", `${name} ${pattern}`);
+    }
+  }
+  for (const n of ["0", "1"]) {
+    for (const lead of ["build-tellico-" + n, "orchestrate-tellico-" + n]) {
+      // Leads keep reading and writing outside the project, as before.
+      assert.equal(config.agent[lead].permission.external_directory, "allow", lead);
+      assert.equal(config.agent[lead].permission.question, undefined, lead);
+    }
+    // Nobody can answer a background worker's question.
+    const worker = config.agent["tellico-worker-" + n].permission;
+    assert.equal(worker.question, "deny");
+    // Rules are matched last first, so the denies must follow the worker's "*".
+    assert.equal(Object.keys(worker)[0], "*");
+  }
+});
+
+test("a one-shot run denies the question tool to every primary; the TUI and serve keep it", t => {
+  const f = fixture(t);
+  const run = f.run(["0", "--think", "low", "--steps", "50", "run", "hi"]).captured.config.agent;
+  for (const name of ["build-tellico-0", "build-tellico-1", "orchestrate-tellico-0", "orchestrate-tellico-1"]) {
+    // Merged with the other per-launch settings in one object per agent.
+    assert.deepEqual(run[name].permission, { question: "deny" }, name);
+    assert.equal(run[name].variant, "low");
+    assert.equal(run[name].steps, 50);
+  }
+  assert.deepEqual(f.run(["run", "hi"]).captured.config.agent["build-tellico-1"], { permission: { question: "deny" } });
+  for (const args of [["0"], ["serve"]]) {
+    assert.equal(f.run(args).captured.config.agent["build-tellico-0"], undefined, args[0]);
+  }
+});
+
+// --- shell environment -------------------------------------------------------
+
+test("agents' shells get non-interactive defaults, and the user's own values win", t => {
+  const f = fixture(t);
+  const expected = { PAGER: "cat", GIT_PAGER: "cat", GIT_EDITOR: "true", EDITOR: "true",
+    PIP_PROGRESS_BAR: "off", TQDM_DISABLE: "1", NO_COLOR: "1", npm_config_yes: "true",
+    DEBIAN_FRONTEND: "noninteractive" };
+  for (const args of [["0"], ["0", "run", "hi"], ["serve"]]) {
+    // CI stays unset: tools change behaviour, not just output, under CI=1.
+    assert.deepEqual(f.run(args).captured.env, expected, args.join(" "));
+  }
+  const own = f.run(["0"], { PAGER: "less -R", EDITOR: "vim", NO_COLOR: "", CI: "1" }).captured.env;
+  assert.equal(own.PAGER, "less -R");
+  assert.equal(own.EDITOR, "vim");
+  // Set but empty is still the user's choice.
+  assert.equal(own.NO_COLOR, "");
+  assert.equal(own.CI, "1");
+  assert.equal(own.GIT_PAGER, "cat");
+});

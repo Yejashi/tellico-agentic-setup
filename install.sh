@@ -415,8 +415,17 @@ hermes_dir="$config_dir/hermes"
 mkdir -p "$config_dir/prompts" "$config_dir/lib" "$plugin_dir/tui-v2/subagents" \
   "$plugin_dir/secret-guard" "$plugin_dir/dispatch-balance" \
   "$pi_dir/extensions/secret-guard" \
-  "$crush_dir/hooks" "$hermes_dir/node0" "$hermes_dir/node1" "$bin_dir"
+  "$crush_dir/hooks" "$hermes_dir/node0" "$hermes_dir/node1" "$bin_dir" \
+  "$config_dir/opencode-home/skills"
 chmod 700 "$config_dir"
+# opencode-tellico points OPENCODE_CONFIG_DIR here, so a Tellico session reads
+# this directory instead of the user's ~/.config/opencode (see "Isolation" in
+# bin/opencode-tellico). The empty AGENTS.md shadows ~/.claude/CLAUDE.md;
+# skills/ is for this setup's own skills. The launcher links the user's TUI
+# settings in itself, at launch, so they follow the user's files.
+if [ ! -e "$config_dir/opencode-home/AGENTS.md" ]; then
+  : >"$config_dir/opencode-home/AGENTS.md"
+fi
 
 # In gateway mode the key comes from the operator rather than over SSH, so it
 # is written here; tunnel mode fetches it in tellico-qwen-tunnel.

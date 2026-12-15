@@ -17,13 +17,17 @@ websearch=${TELLICO_WEBSEARCH:-tavily}
 connection=${TELLICO_CONNECTION:-}
 remote_control=${TELLICO_REMOTE_CONTROL:-}
 magic_context=${TELLICO_MAGIC_CONTEXT:-1}
+isolate=${TELLICO_ISOLATE:-1}
 # Exact version, never @latest: OpenCode 2 may remove an unpinned package
 # mid-session when a newer one appears, and the plugin's own updater is told
-# not to advance it (auto_update in config/magic-context.jsonc). Verified
-# 0.47.0 against the OpenCode in use when it was added; bump deliberately,
-# and together with pi/settings.json: both share one database, and processes
-# of different versions on it block each other's migrations.
-magic_context_package='@cortexkit/opencode-magic-context@0.47.0'
+# not to advance it (auto_update in config/magic-context.jsonc). 0.49.143 is
+# the first verified on OpenCode 2.5.0 (2026-12-15): under 0.47.0 the
+# historian's child session returned no output, its completion woke the lead
+# as a background result again and again, and it ran at xhigh instead of
+# thinking off. Bump deliberately, and together with pi/settings.json: both
+# share one database, and processes of different versions on it block each
+# other's migrations.
+magic_context_package='@cortexkit/opencode-magic-context@0.49.143'
 magic_context_config="$config_home/cortexkit/magic-context.jsonc"
 
 usage() {
@@ -147,6 +151,15 @@ environment:
   TELLICO_T3CODE   Set to 1 to make OpenCode's built-in build agent act as
                    build-tellico, for t3code, which always picks "build".
                    install.sh sets it on the instance it adds to t3code.
+  TELLICO_ISOLATE  Set to 0 to let the session read your own
+                   ~/.config/opencode (its opencode.json, agents, skills,
+                   plugins, MCP servers, AGENTS.md) and ~/.claude/skills.
+                   Unset, the session uses its own OpenCode config directory,
+                   ~/.config/tellico-qwen/opencode-home, and none of them.
+
+Agents' shell commands get a non-interactive environment: PAGER, GIT_PAGER,
+GIT_EDITOR, EDITOR, PIP_PROGRESS_BAR, TQDM_DISABLE, NO_COLOR, npm_config_yes
+and DEBIAN_FRONTEND are set for the session unless you have set them yourself.
 EOF
 }
 
@@ -257,6 +270,16 @@ case $magic_context in
   true|yes|on) magic_context=1 ;;
   *)
     echo "opencode-tellico: TELLICO_MAGIC_CONTEXT must be 0 or 1, got '$magic_context'" >&2
+    exit 2
+    ;;
+esac
+
+case $isolate in
+  0|1) ;;
+  false|no|off) isolate=0 ;;
+  true|yes|on) isolate=1 ;;
+  *)
+    echo "opencode-tellico: TELLICO_ISOLATE must be 0 or 1, got '$isolate'" >&2
     exit 2
     ;;
 esac
@@ -469,6 +492,50 @@ fi
 # records it in optional traces. Exporting the resolved value also makes it
 # visible to other session helpers, and matches an explicit user selection.
 export TELLICO_LEAD_NODE="$node"
+
+# Isolation. OpenCode 2 reads the user's global config directory
+# (~/.config/opencode: opencode.json, agents, commands, skills, plugins, MCP
+# servers, AGENTS.md) and ~/.claude/skills into every session, Tellico's
+# included. On one device on 2026-12-15 that was 3,729 tokens on every
+# request -- 15 Claude Code skills, 4 OpenCode skills and an MCP server's
+# instructions -- none of it written for this model, plus an MCP server
+# process per session. OPENCODE_CONFIG_DIR replaces that directory for the
+# whole process (measured on 2.5.0: the request matched a clean device's to
+# within 2 tokens), and OPENCODE_DISABLE_CLAUDE_CODE_SKILLS drops
+# ~/.claude/skills -- and, the known cost, a repository's own .claude/skills
+# with it; its .opencode/skills still load. A project's opencode.json,
+# AGENTS.md and CLAUDE.md are untouched, and so is auth (a data-directory
+# file).
+#
+# The directory belongs to this setup. It holds an empty AGENTS.md, which
+# shadows ~/.claude/CLAUDE.md (only the first global instructions file is
+# read; the empty one costs about 45 tokens of header), and skills/ for this
+# setup's own skills. The TUI reads its settings from the same directory, so
+# the user's cli.json (keybinds, TUI plugins, attention), tui-preferences.jsonc
+# and themes are linked in from ~/.config/opencode: they change what the
+# user sees, never what the model is sent. Nothing else is linked, plugins/
+# least of all, whose server plugins would load into the session.
+# install.sh creates the directory; it is created here as well so an install
+# from before it existed still isolates. TELLICO_ISOLATE=0 skips all of it.
+if [ "$isolate" = 1 ]; then
+  opencode_home="$config_dir/opencode-home"
+  user_opencode="$config_home/opencode"
+  if mkdir -p "$opencode_home/skills" 2>/dev/null &&
+    { [ -e "$opencode_home/AGENTS.md" ] || : >"$opencode_home/AGENTS.md"; } 2>/dev/null; then
+    for tellico_ui in cli.json tui-preferences.jsonc themes; do
+      if [ -e "$user_opencode/$tellico_ui" ] &&
+        [ ! -e "$opencode_home/$tellico_ui" ] && [ ! -L "$opencode_home/$tellico_ui" ]; then
+        ln -s "$user_opencode/$tellico_ui" "$opencode_home/$tellico_ui" 2>/dev/null || true
+      fi
+    done
+    OPENCODE_CONFIG_DIR=$opencode_home
+    OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1
+    export OPENCODE_CONFIG_DIR OPENCODE_DISABLE_CLAUDE_CODE_SKILLS
+  else
+    echo "opencode-tellico: cannot set up $opencode_home;" >&2
+    echo '  this session reads your own ~/.config/opencode and ~/.claude/skills.' >&2
+  fi
+fi
 # Background workers run while the lead keeps talking, so their entries
 # scroll out of view; a sidebar panel lists them and opens one on a click.
 # OpenCode 2 reads TUI plugins from the "plugins" list of its CLI config
@@ -510,8 +577,22 @@ esac
 #
 # --steps applies to both primary agents. Workers keep their bounded limits
 # so extending an unattended session does not extend every delegated task.
-# One JSON object per agent carries both settings, because a repeated key lets the
+#
+# A one-shot "run" has nobody to answer OpenCode's question tool: the call
+# fails with "This non-interactive run cannot ask the user questions", after
+# its schema has cost 372 tokens on every request (measured on 2.5.0). So a
+# run denies it to the primaries, which removes the tool; a per-launch
+# permission is merged over the installed one key by key, so their other
+# rules stand. The workers deny it in config/opencode.json, since nobody
+# answers a background worker either. The TUI and serve keep it for the
+# leads: there a person, or the client on their behalf, can answer.
+#
+# One JSON object per agent carries all three settings, because a repeated key lets the
 # later one silently replace the earlier.
+headless_run=0
+if [ "${1:-}" = run ]; then
+  headless_run=1
+fi
 think_overrides=""
 for tellico_agent in orchestrate-tellico-0 orchestrate-tellico-1 \
   build-tellico-0 build-tellico-1; do
@@ -521,6 +602,9 @@ for tellico_agent in orchestrate-tellico-0 orchestrate-tellico-1 \
   fi
   if [ -n "$steps" ]; then
     tellico_fields="${tellico_fields:+${tellico_fields},}\"steps\":${steps}"
+  fi
+  if [ "$headless_run" = 1 ]; then
+    tellico_fields="${tellico_fields:+${tellico_fields},}\"permission\":{\"question\":\"deny\"}"
   fi
   if [ -n "$tellico_fields" ]; then
     think_overrides="${think_overrides},\"${tellico_agent}\":{${tellico_fields}}"
@@ -606,8 +690,8 @@ fi
 # default_agent says. So for a server t3code starts (install.sh sets
 # TELLICO_T3CODE=1 on its Tellico instance) the built-in build agent is
 # redefined as build-tellico on the lead node. OpenCode merges these fields
-# over its own build agent. Of build-tellico's permissions only the two
-# denies are copied: t3code writes its own session rules for its approval
+# over its own build agent. Of build-tellico's permissions only the denies
+# are copied (delegation, doom_loop and Code Mode): t3code writes its own session rules for its approval
 # modes, and those are what should decide. On 2.2.5 a session rule beats an
 # agent rule (measured 2026-11-14), so t3code's full-access "*": "allow"
 # also overrides an agent's deny.
@@ -616,11 +700,39 @@ fi
 t3code_build=
 case ${TELLICO_T3CODE:-0} in
   1|true|yes|on)
-    t3code_build=",\"build\":{\"description\":\"build-tellico on node ${node}, as t3code's build agent.\",\"model\":\"${model}\",\"variant\":\"${think:-medium}\",\"temperature\":0.5,\"top_p\":0.95,\"prompt\":\"{file:${config_dir}/prompts/build.md}\",\"steps\":${steps:-200},\"permission\":{\"task\":\"deny\",\"doom_loop\":\"deny\"}}"
+    t3code_build=",\"build\":{\"description\":\"build-tellico on node ${node}, as t3code's build agent.\",\"model\":\"${model}\",\"variant\":\"${think:-medium}\",\"temperature\":0.5,\"top_p\":0.95,\"prompt\":\"{file:${config_dir}/prompts/build.md}\",\"steps\":${steps:-200},\"permission\":{\"task\":\"deny\",\"doom_loop\":\"deny\",\"execute\":\"deny\",\"automation_*\":\"deny\",\"classify\":\"deny\",\"generate_*\":\"deny\",\"opencode_*\":\"deny\"}}"
     ;;
 esac
 
 runtime_config="{\"model\":\"${model}\",\"small_model\":\"${quiet_model}\",\"default_agent\":\"${lead_agent}\",\"agent\":{\"compaction\":{\"model\":\"${quiet_model}\"},\"summary\":{\"model\":\"${quiet_model}\"},\"title\":{\"model\":\"${quiet_model}\"}${think_overrides}${t3code_build}}${websearch_config}${magic_context_config_json}${provider_config}}"
+
+# Agents run shell commands with no terminal to answer a prompt, so anything
+# that would page, open an editor, draw a progress bar or ask a question
+# either hangs until the tool times out or fills the context with escape
+# codes and redraws. These defaults make the common culprits (git log and
+# diff, git commit and rebase, man, pip, tqdm, npx and npm init, apt) behave
+# non-interactively. Each is set only when the user has not set it, so a
+# deliberate choice wins; an empty value counts as set. CI is deliberately
+# left alone: many tools change what they do, not just how they print, under
+# CI=1. The TUI itself is unaffected, except that its external editor opens
+# nothing when neither VISUAL nor EDITOR was set.
+tellico_default_env() {
+  # $1 is a fixed variable name below, never user input.
+  eval "tellico_env_set=\${$1+set}"
+  if [ -z "$tellico_env_set" ]; then
+    eval "$1=\$2"
+    export "${1?}"
+  fi
+}
+tellico_default_env PAGER cat
+tellico_default_env GIT_PAGER cat
+tellico_default_env GIT_EDITOR true
+tellico_default_env EDITOR true
+tellico_default_env PIP_PROGRESS_BAR off
+tellico_default_env TQDM_DISABLE 1
+tellico_default_env NO_COLOR 1
+tellico_default_env npm_config_yes true
+tellico_default_env DEBIAN_FRONTEND noninteractive
 
 # OpenCode's interactive command takes no --model (v2.0.24 rejects the flag
 # outright), so the lead model and agent reach the session through

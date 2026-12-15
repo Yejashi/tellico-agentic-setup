@@ -1,10 +1,11 @@
-// Dispatch guidance and optional metadata-only timing.
+// Dispatch guidance, one tool-list trim and optional metadata-only timing.
 //
 // On OpenCode 2.5 subagents always run in the background: the subagent call
 // returns a sessionID at once and the worker's report arrives later as a
-// <background-result> user message that wakes the lead. A dispatch return is
-// an acknowledgement, not worker completion. Never infer node occupancy from
-// it or encourage tasks just to occupy both servers.
+// <background-result> user message that wakes the lead (measured
+// 2026-12-15; there is no foreground mode left to choose). A dispatch return
+// is an acknowledgement, not worker completion. Never infer node occupancy
+// from it or encourage tasks just to occupy both servers.
 import { constants, openSync, closeSync, fstatSync, writeSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -14,7 +15,19 @@ import { performance } from "node:perf_hooks";
 const DISPATCH_TOOLS = new Set(["task", "subagent"]);
 const WORKER_NODE_RE = /^tellico-worker-([01])$/;
 const MAX_TRACKED = 4096;
-const MODE_LINE = "Dispatch mode: background. A subagent call returns at once with a sessionID; that is an acknowledgement, not worker completion. Each report arrives later as a background-result message. Keep working on independent steps meanwhile, and collect every required report before finishing. Idle workers are acceptable.";
+// Only the delegating leads can dispatch, so only they are told how. The
+// line goes at the end of the system text and is the same on every request,
+// so it never disturbs the prompt cache; build-tellico and the workers,
+// which have no subagent tool, are not sent it at all.
+const DISPATCHING_AGENT_RE = /^orchestrate-tellico-[01]$/;
+const MODE_LINE = "Workers run in the background. A subagent call returns at once with a sessionID: an acknowledgement, not a finished task. Each worker's report arrives later as a <background-result> message that starts a new turn for you. Do not poll, sleep, or dispatch again to check on a worker. Meanwhile do independent work, or end your turn saying which reports you are waiting for. Give a final answer only once every required report has arrived. Idle workers are acceptable.";
+// Code Mode tools are denied by permission in config/opencode.json, but
+// opencode_worktree_remove is gated by the "edit" permission rather than its
+// own name, so no rule can hide it without denying edits (measured on
+// 2.5.0). With "execute" denied it would be offered as a direct tool, about
+// 134 tokens on every request, so it is dropped from the request's tool list
+// here. That only hides it from the model; it is a trim, not a guard.
+const TRIMMED_TOOLS = ["opencode_worktree_remove"];
 
 function createTracker() {
   const calls = new Map();
@@ -80,8 +93,8 @@ function createTracker() {
     } catch { /* As above. */ }
   }
 
-  function context() {
-    return [MODE_LINE];
+  function context(agent) {
+    return typeof agent === "string" && DISPATCHING_AGENT_RE.test(agent) ? [MODE_LINE] : [];
   }
   return { before, after, context };
 }
@@ -96,9 +109,17 @@ async function setup(context) {
       if (event) tracker.after(event.sessionID, event.id, event.tool);
     }),
     await context.session.hook("context", request => {
-      if (!Array.isArray(request?.system)) return;
-      for (const text of tracker.context(request.sessionID)) {
-        request.system.push({ type: "text", text });
+      try {
+        const tools = request?.tools;
+        if (tools && typeof tools === "object" && !Array.isArray(tools)) {
+          for (const name of TRIMMED_TOOLS) delete tools[name];
+        }
+        if (!Array.isArray(request?.system)) return;
+        for (const text of tracker.context(request.agent)) {
+          request.system.push({ type: "text", text });
+        }
+      } catch {
+        // Guidance and trimming are optional; a request must still go out.
       }
     }),
   ];

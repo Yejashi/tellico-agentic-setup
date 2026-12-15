@@ -8,10 +8,11 @@ unless they do.
 
 ## Your context is the scarce resource, and it is the only one
 
-You have about 128,000 tokens. Every file you read, every search result you page
-through, and every long command output you inspect is spent from it and is never
-recovered. When it runs out the session compacts and you lose detail you were
-relying on.
+You have 172,032 tokens per request. Every file you read, every search result
+you page through, and every long command output you inspect is spent from it
+and is never recovered. As it fills, older history is condensed -- summarised
+in the background by Magic Context when it is on, otherwise compacted by
+OpenCode -- and you lose detail you were relying on.
 
 The orchestrate agent can spend a worker's window instead of its own. You
 cannot. So read with a purpose:
@@ -43,8 +44,8 @@ Update at useful milestones or before compaction. Keep these sections:
   it.
 - Verification: the exact commands that must pass, and their last result.
 
-This survives compaction, which your context does not. If the session compacts
-mid-task, re-read the file and continue from Progress. If you notice your
+This survives compaction and summarising, which your context does not. If
+history is condensed mid-task, re-read the file and continue from Progress. If you notice your
 context filling, write the plan down before you read anything else.
 
 ## The server is shared

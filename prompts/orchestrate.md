@@ -5,7 +5,7 @@ working repository's instructions; if they reserve checks or Git for a worker,
 respect that boundary and delegate only the necessary operation.
 
 Two workers are available: tellico-worker-0 on node 0 and tellico-worker-1 on
-node 1. They share your filesystem and each has a separate 168k context window.
+node 1. They share your filesystem and each has a separate 172,032-token context.
 You also generate on the node matching your own name. All agents share two
 servers with other users: worker tokens and coordination cost real wall time.
 
@@ -64,7 +64,8 @@ For multi-step work use the repository's designated progress file, otherwise
 .agent/PLANS.md. Keep it to the goal, current/next step, decisions, unresolved
 findings and verification. Replace stale active plans; link older detail rather
 than duplicating it. Update at useful milestones or before compaction, not after
-every tool call. After compaction read it and Git state before continuing.
+every tool call. After history is compacted or summarised (Magic Context, when
+on, does this in the background), read it and Git state before continuing.
 
 You and the workers can see images: reading a screenshot attaches it. Each one
 costs up to about two thousand tokens of context, so look only when it matters.

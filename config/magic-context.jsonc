@@ -52,6 +52,28 @@
   // tool schemas cost about 2,500 tokens on top, on every request.
   "prompt_surface": { "default": "light" },
 
+  // Never treat the server's prompt cache as expired. With a time-to-live
+  // the plugin assumes the provider's cache has gone cold once a session
+  // has been idle that long, and applies its pending history rewrites then;
+  // at a 15 s TTL the next request diverged from the cached prefix at its
+  // fourth message, and with "never" that run had no break (stub-measured,
+  // 2026-12-15). llama.cpp keeps a slot's prompt until another request
+  // needs the slot, not for a fixed time, so a rewrite on a timer only
+  // forces a re-read of the whole history -- over a minute of prefill on a
+  // shared slot for a 100k-token session. With "never" history is rewritten
+  // only when the window needs it.
+  "cache_ttl": "never",
+
+  // Start summarising at 70% of the usable window instead of the default
+  // 65%. The plugin measures against the limit less the output allowance
+  // (139,264 tokens here, so about 97k rather than 90k), which leaves the
+  // historian room to finish before the server's hard limit while more of
+  // the session stays verbatim. Paired with 0.49.143 (bin/opencode-tellico
+  // and pi/settings.json): under 0.47.0 on OpenCode 2.5.0 the historian
+  // returned nothing, its completion woke the lead again and again, and it
+  // ran at xhigh despite variant "off", so no threshold helped there.
+  "execute_threshold_percentage": 70,
+
   // bin/opencode-tellico and pi/settings.json pin the package versions, so
   // the plugin must not rewrite either to advance them.
   "auto_update": false

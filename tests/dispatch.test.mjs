@@ -43,8 +43,8 @@ async function before(handlers, id, input, tool = "subagent", sessionID = "lead"
 async function after(handlers, id, tool = "subagent", sessionID = "lead") {
   await handlers["execute.after"]({ sessionID, id, tool });
 }
-async function system(handlers, sessionID = "lead") {
-  const request = { sessionID, system: [] };
+async function system(handlers, sessionID = "lead", agent = "orchestrate-tellico-0") {
+  const request = { sessionID, agent, system: [] };
   await handlers.context(request);
   return request.system;
 }
@@ -52,15 +52,45 @@ function records(path) {
   return readFileSync(path, "utf8").trim().split("\n").map(line => JSON.parse(line));
 }
 
-test("the system line describes background dispatch as one text part", async t => {
+test("an orchestrate lead is told the truth about background dispatch, in one text part", async t => {
   const { handlers } = await fixture(t);
-  const parts = await system(handlers);
-  assert.equal(parts.length, 1);
-  assert.equal(parts[0].type, "text");
-  assert.match(parts[0].text, /Dispatch mode: background/);
-  assert.match(parts[0].text, /acknowledgement, not worker completion/);
-  assert.match(parts[0].text, /Idle workers are acceptable/);
-  assert.doesNotMatch(parts[0].text, /foreground|background: true/);
+  for (const agent of ["orchestrate-tellico-0", "orchestrate-tellico-1"]) {
+    const parts = await system(handlers, "lead", agent);
+    assert.equal(parts.length, 1);
+    assert.equal(parts[0].type, "text");
+    const text = parts[0].text;
+    assert.match(text, /returns at once with a sessionID/);
+    assert.match(text, /acknowledgement, not a finished task/);
+    assert.match(text, /<background-result> message/);
+    assert.match(text, /Do not poll, sleep, or dispatch again/);
+    assert.match(text, /end your turn saying which reports you are waiting for/);
+    // No dispatch mode is left to choose on 2.5.0, and no background flag.
+    assert.doesNotMatch(text, /foreground|background: true|Dispatch mode/);
+  }
+});
+
+test("agents that cannot dispatch are sent no dispatch line", async t => {
+  const { handlers } = await fixture(t);
+  for (const agent of ["build-tellico-0", "build-tellico-1", "tellico-worker-0", "tellico-worker-1",
+    "build", "title", "orchestrate-tellico-2", "xorchestrate-tellico-0", undefined, 7]) {
+    const request = { sessionID: "s", agent, system: [] };
+    await handlers.context(request);
+    assert.deepEqual(request.system, [], String(agent));
+  }
+});
+
+test("opencode_worktree_remove is trimmed from every agent's tool list, and nothing else", async t => {
+  const { handlers } = await fixture(t);
+  for (const agent of ["build-tellico-0", "orchestrate-tellico-1", "tellico-worker-0"]) {
+    const tools = { read: {}, edit: {}, shell: {}, opencode_worktree_remove: {}, ctx_search: {} };
+    await handlers.context({ sessionID: "s", agent, system: [], tools });
+    assert.deepEqual(Object.keys(tools), ["read", "edit", "shell", "ctx_search"], agent);
+  }
+  // Another shape is left alone rather than guessed at.
+  const list = [{ name: "opencode_worktree_remove" }];
+  await handlers.context({ sessionID: "s", agent: "build-tellico-0", system: [], tools: list });
+  assert.equal(list.length, 1);
+  await handlers.context({ sessionID: "s", tools: null });
 });
 
 test("the line is the same on every request, so the system text stays cacheable", async t => {
@@ -117,6 +147,8 @@ test("disabled trace writes nothing; malformed hook arguments are harmless", asy
   await handlers["execute.after"]();
   await handlers.context();
   await handlers.context({ sessionID: "x" });
+  await handlers.context({ sessionID: "x", agent: "orchestrate-tellico-0", system: "not an array" });
+  await handlers.context({ sessionID: "x", get tools() { throw new Error("boom"); } });
   await before(handlers, "a", {}, "read");
   await after(handlers, "a", "read");
   assert.throws(() => statSync(join(dir, "trace.jsonl")), { code: "ENOENT" });

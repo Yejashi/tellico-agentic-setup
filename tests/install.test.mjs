@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +44,10 @@ test("a fresh install contains every plugin the config names", t => {
   for (const file of legacy) assert.ok(!existsSync(join(installed, file)), `${file} left behind`);
   assert.ok(!existsSync(join(pluginDir, "tui")));
   assert.ok(!existsSync(join(pluginDir, "compaction-guard")));
+  // The isolated OpenCode config directory opencode-tellico points at: an
+  // empty AGENTS.md and a skills directory, nothing of the user's.
+  assert.equal(readFileSync(join(installed, "opencode-home/AGENTS.md"), "utf8"), "");
+  assert.ok(existsSync(join(installed, "opencode-home/skills")));
   // And doctor's drift check finds every installed copy, none missing or stale.
   const drift = spawnSync("sh", ["-c",
     '. "$1/lib/checks.sh"; tellico_check_drift "$1" "$2" "$3"; echo "rc=$? stale=$tellico_drifted absent=$tellico_drift_absent"',
@@ -206,6 +210,19 @@ test("a tellico instance of another driver is not overwritten", t => {
   const { stderr } = f.install();
   assert.match(stderr, /Skipped t3code/);
   assert.deepEqual(f.settings().providerInstances.tellico, { driver: "codex" });
+});
+
+test("uninstall removes the isolated OpenCode directory and only its links to the user's files", t => {
+  const f = t3codeHome(t, {});
+  f.install();
+  const user = join(f.home, ".config/opencode");
+  mkdirSync(user, { recursive: true });
+  writeFileSync(join(user, "cli.json"), "{}\n");
+  const home = join(f.home, ".config/tellico-qwen/opencode-home");
+  symlinkSync(join(user, "cli.json"), join(home, "cli.json"));  // as opencode-tellico links it
+  f.uninstall();
+  assert.ok(!existsSync(home));
+  assert.equal(readFileSync(join(user, "cli.json"), "utf8"), "{}\n");
 });
 
 test("uninstall removes only an instance that still runs this setup's launcher", t => {
