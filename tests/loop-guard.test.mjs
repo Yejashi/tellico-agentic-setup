@@ -275,3 +275,24 @@ test("a worker, a finished turn, a tool-call step and an interrupted turn are ne
   await settle();
   assert.deepEqual(fake.calls.filter(([name]) => name !== "get"), []);
 });
+
+// On 2.5.0 dispatch is always in the background, and a lead is told to end its
+// turn while its workers run; "Next I'll review their diffs" is then a plan,
+// not a stall, and each report wakes it again.
+test("a lead with a worker still running is not nudged; once the worker ends it can be", async t => {
+  const fake = await withGuard(t, { ses_w0: { id: "ses_w0", parentID: "ses_lead" }, ses_other: { id: "ses_other" } });
+  const ev = (type, sessionID) => fake.emit({ id: `evt_${++eventId}`, type, data: { sessionID } });
+  ev("session.execution.started", "ses_lead");
+  ev("session.execution.started", "ses_w0");
+  // Another root session running elsewhere is not this lead's worker.
+  ev("session.execution.started", "ses_other");
+  endTurn(fake.emit, "ses_lead", "I dispatched tellico-worker-0. Next I'll review its diff and run the tests.");
+  await settle();
+  assert.deepEqual(fake.calls.filter(([name]) => name === "prompt"), []);
+  ev("session.execution.succeeded", "ses_w0");
+  endTurn(fake.emit, "ses_lead", "Next I'll review its diff and run the tests.");
+  await settle();
+  const prompts = fake.calls.filter(([name]) => name === "prompt");
+  assert.equal(prompts.length, 1);
+  assert.equal(prompts[0][1], "ses_lead");
+});

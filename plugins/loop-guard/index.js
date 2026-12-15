@@ -21,12 +21,14 @@
 // config/opencode.json also caps any one think at 8,192 tokens, so a loop
 // this guard misses still ends.
 //
-// A worker is different. Interrupting it makes its lead's subagent call
-// return at once with only "Subagent cancelled", and anything the worker said
-// afterwards would reach no one, so the worker is stopped but not steered;
-// the note goes to its lead instead, saying why and what to do about it
-// (verified on 2.0.26: the lead's call fails with that message and the
-// lead's next turn reads the note).
+// A worker is different. Its lead is the one that can act on a stopped
+// worker, so the worker is stopped but not steered, and the note goes to its
+// lead, saying why and what to do about it. This was measured on 2.0.26,
+// when dispatch was foreground: the interrupt made the lead's subagent call
+// fail with only "Subagent cancelled", and the lead's next turn read the
+// note. On 2.5.0 the call has long since returned, and the lead learns of the
+// stop from this note (and possibly from the worker's own background result,
+// which is not measured), so the note says the report is incomplete.
 //
 // A session gets at most MAX_STEERS notes in STEER_WINDOW_MS without
 // progress in between; past that its loops are only stopped, and it waits for
@@ -39,7 +41,10 @@
 // ("Now let me add the tests.") with no tool call, which leaves the session
 // idle while it reads as busy (see stall.js). It is told once to take that
 // step; it is nudged again only after it has made progress. A worker is left
-// alone: its announcement is its report, and its lead reads it.
+// alone: its announcement is its report, and its lead reads it. So is a lead
+// with workers still running: on 2.5.0 dispatch is always in the background,
+// and a lead is told to end its turn while they work ("Next I'll review their
+// diffs" is then the plan, not a stall), because each report wakes it again.
 //
 // On by default; TELLICO_LOOP_GUARD=0 turns both off.
 
@@ -69,7 +74,7 @@ function stallNote(step) {
 function workerNote(sessionID, agent) {
   return [
     `(Tellico loop guard) Worker session ${sessionID}${agent ? ` (${agent})` : ""} began repeating the same`,
-    "passage in its reply and was stopped, so its task did not finish -- that is why it was cancelled.",
+    "passage in its reply and was stopped, so its task did not finish and anything it reports is incomplete.",
     "Do not send it the same task unchanged. Narrow the task, resume that worker with a sharper",
     `instruction (sessionID ${sessionID}), or do the step yourself.`,
   ].join(" ");
@@ -90,6 +95,8 @@ class Guard {
     this.lastText = new Map();    // sessionID -> text of the current step's last text part
     this.lastFinish = new Map();  // sessionID -> finish reason of its last step
     this.nudged = new Set();      // sessions nudged after a stall, with no progress since
+    this.running = new Set();     // sessions with an execution under way
+    this.parents = new Map();     // sessionID -> parentID or null, once looked up
     this.seen = new Set();
     this.seenOrder = [];
     this.trace = process.env.TELLICO_AGENT_TRACE || "";
@@ -146,6 +153,7 @@ class Guard {
     switch (ev.type) {
       case "session.execution.started":
         this.stopped.delete(sessionID);
+        this.running.add(sessionID);
         return;
       case "session.step.started":
         this.lastText.delete(sessionID);
@@ -162,6 +170,7 @@ class Guard {
       case "session.execution.succeeded":
       case "session.execution.failed":
       case "session.execution.interrupted": {
+        this.running.delete(sessionID);
         for (const key of [...this.detectors.keys()]) {
           if (key.startsWith(`${sessionID}|`)) this.detectors.delete(key);
         }
@@ -207,6 +216,11 @@ class Guard {
     let info = null;
     try { info = await context.session.get({ sessionID }); } catch { return; }
     if (!info || typeof info.parentID === "string") return;
+    this.parents.set(sessionID, null);
+    if (await this.hasRunningChild(sessionID)) {
+      this.record({ event: "stall_skipped_workers", sessionID, step });
+      return;
+    }
     this.nudged.add(sessionID);
     this.record({ event: "stall_nudged", sessionID, step });
     try {
@@ -214,6 +228,27 @@ class Guard {
     } catch (error) {
       this.record({ event: "stall_nudge_failed", sessionID, error: String(error?.message || error).slice(0, 200) });
     }
+  }
+
+  // Whether a session this process runs has a child (a worker) still
+  // executing. Each parent is looked up once; a failed lookup is not cached,
+  // and counts as "not a child", so the nudge is still allowed.
+  async hasRunningChild(sessionID) {
+    for (const other of [...this.running]) {
+      if (other === sessionID) continue;
+      let parent = this.parents.get(other);
+      if (parent === undefined) {
+        const context = this.contextFor(other);
+        if (!context) continue;
+        let info = null;
+        try { info = await context.session.get({ sessionID: other }); } catch { continue; }
+        if (!info) continue;
+        parent = typeof info.parentID === "string" ? info.parentID : null;
+        this.parents.set(other, parent);
+      }
+      if (parent === sessionID && this.running.has(other)) return true;
+    }
+    return false;
   }
 
   async intervene(sessionID, kind, chars) {

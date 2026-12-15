@@ -41,8 +41,10 @@ run the servers.
 - `tellico-remote caddy` — the reverse-proxy snippet for this host, with its
   bcrypt hash filled in. Never commit a real hash.
 
-`shellcheck -s sh` is the intended linter and the scripts carry
-`# shellcheck disable=` directives, but it is not installed here. Do not claim a
+`shellcheck -s sh` is the linter, and it is installed on this host; the
+scripts carry `# shellcheck disable=` directives. Some findings predate any
+change (SC1007 on the launcher's `CDPATH= cd` line, for one), so compare new
+findings against origin/main rather than expecting a clean run. Do not claim a
 shellcheck result without running it.
 
 ## Hard constraints
@@ -233,7 +235,8 @@ all of them.
   for the report and runs another lead turn. There is no foreground mode:
   `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` no longer exists in the binary,
   and the launcher's old `TELLICO_BACKGROUND_SUBAGENTS` switch is gone with
-  it. Earlier releases blocked a tool-call batch until every worker reported,
+  it (the tellico-vscode extension still sets it from its "Background
+  subagents" setting, which is now a no-op there and should be removed). Earlier releases blocked a tool-call batch until every worker reported,
   and Tellico chose that on 2026-10-14 because leads mishandled background
   bookkeeping (reports still owed, notifications mid-turn, the status file
   racing commits, one lead looping over it); that risk is back by necessity,
@@ -369,7 +372,21 @@ all of them.
   `~/.config/opencode` -- display-only, never sent to the model -- and
   never `plugins/`, whose server plugins would load into the session.
   `tellico_cli_plugin_overlay` makes the user's relative TUI plugin paths
-  absolute, since they would otherwise resolve next to the symlink.
+  absolute, since they would otherwise resolve next to the symlink (without
+  python3 there is no overlay, and such a plugin does not load). OpenCode
+  2.5 saves a TUI setting by renaming `cli.json.tmp` over `cli.json`, which
+  replaces the link with a regular file, so each launch puts a regular
+  `cli.json` or `tui-preferences.jsonc` back to the link: a setting changed
+  inside a Tellico session lasts until the next launch, and only plain
+  `opencode` changes the user's own. MCP servers: the tellico-vscode
+  extension writes its "All projects" scope to `~/.config/opencode` and
+  says it reaches Tellico sessions too, so for a server it starts
+  (`OPENCODE_CALLER=vscode`) `tellico_user_mcp_config` carries that
+  directory's `mcp` key, and nothing else of it, into the runtime config.
+  Every other launch stays fully isolated; a server meant for every Tellico
+  session goes in `opencode-home/opencode.json`, which OpenCode reads as
+  the global config under isolation. Pointing the extension's global scope
+  there instead would remove the special case.
   `TELLICO_ISOLATE=0` turns all of it off for one launch.
 - **Tool permissions.** Every Tellico agent in `config/opencode.json` denies
   OpenCode 2.5's Code Mode: `execute` *and* its namespaces
@@ -477,9 +494,12 @@ all of them.
   penalties punish reproducing context, which the edit tool requires. On a
   loop it interrupts the step (which also drops the upstream request and
   frees the slot) and prompts the session to act; for a worker it prompts the
-  *lead* instead, because the interrupt makes the lead's subagent call fail
-  with only "Subagent cancelled" and the worker's later output would reach
-  no one (verified on 2.0.26 with a looping stub). At most 3 notes per
+  *lead* instead, since only the lead can re-scope or redo the task. On
+  2.0.26 (foreground dispatch, verified with a looping stub) the interrupt
+  made the lead's subagent call fail with only "Subagent cancelled"; on
+  2.5.0 that call returned at dispatch, so the note is how the lead learns
+  the report is incomplete. Whether the stopped worker's own
+  `<background-result>` also wakes the lead is not measured. At most 3 notes per
   session per 30 minutes *without progress*: a successful tool call clears
   the count, because a lead stopped silently on its fourth loop sat idle
   until the user typed "continue". The same plugin nudges a lead that ends
@@ -487,7 +507,9 @@ all of them.
   call, once until it next makes progress (`stall.js`: 6 of 2,432 stored
   turn endings, all real, none waiting on a worker -- those name what they
   wait for and are excluded; workers are never nudged, their text is their
-  report). `TELLICO_LOOP_GUARD=0` turns both off.
+  report). Those endings predate background dispatch, so a lead with a
+  worker still executing is never nudged either: on 2.5.0 it is told to end
+  its turn while workers run, and each report wakes it. `TELLICO_LOOP_GUARD=0` turns both off.
 - Agents: two primaries per node plus two node-pinned workers.
   `build-tellico-0|1`, the launcher's default, implements and verifies
   directly with delegation denied; `orchestrate-tellico-0|1`
@@ -509,9 +531,13 @@ all of them.
   `codex-tellico` MCP bridge, then `frontier-tellico` in OpenCode with
   `plugins/frontier-guard`, `prompts/frontier.md`, `tellico-savings`, the
   relay's `POST /tellico/usage` and Grafana's Frontier savings dashboard.
-  Do not reintroduce a hosted lead. `install.sh` and `uninstall.sh` still
-  delete what older installs left (files, the savings ledger, and t3code's
-  `tellico-frontier` instance with its picker preferences);
+  Do not reintroduce a hosted lead. `install.sh` and `uninstall.sh` both
+  delete what older installs left: the files, the frontier staff
+  (`tellico-staff`, `frontier/`, `plugins/frontier-staff`,
+  `plugins/tui-v2/staff` and its state directory), the savings ledger and
+  price cache, and t3code's `tellico-frontier` instance with its picker
+  preferences. Both leave the staff's libraries under `staff/`, which are
+  user data, and never touch the `tellico` instance's preferences;
   `dashboard/grafana/datasource.yaml` deletes the retired data source;
   `opencode-tellico --frontier` exits 2 with a pointer to `--orchestrate`.
   Two facts measured for it still hold for any provider: a per-launch

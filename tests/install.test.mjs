@@ -161,25 +161,60 @@ test("a reinstall removes the retired Tellico Frontier instance and its picker p
   assert.deepEqual(repointed.settings().providerModelPreferences["tellico-frontier"], { hiddenModels: ["b"], modelOrder: ["c"] });
 });
 
-test("a reinstall removes the frontier lead's and tellico-savings' files", t => {
-  const f = t3codeHome(t);
-  const legacy = [
-    ".config/tellico-qwen/prompts/frontier.md",
-    ".config/tellico-qwen/savings/tellico_savings.py",
-    ".config/tellico-qwen/plugins/frontier-guard/index.js",
-    ".config/tellico-qwen/plugins/frontier-guard/package.json",
-    ".local/bin/tellico-savings",
-    ".local/state/tellico-qwen/savings-ledger.json",
-    ".cache/tellico-qwen/models-dev.json",
-  ];
-  for (const path of legacy) {
-    mkdirSync(join(f.home, path, ".."), { recursive: true });
-    writeFileSync(join(f.home, path), "old\n");
+// What the frontier lead, tellico-savings and the frontier staff installed.
+const FRONTIER_LEGACY = [
+  ".config/tellico-qwen/prompts/frontier.md",
+  ".config/tellico-qwen/savings/tellico_savings.py",
+  ".config/tellico-qwen/plugins/frontier-guard/index.js",
+  ".config/tellico-qwen/plugins/frontier-guard/package.json",
+  ".local/bin/tellico-savings",
+  ".local/state/tellico-qwen/savings-ledger.json",
+  ".local/state/tellico-qwen/savings-pushed.json",
+  ".cache/tellico-qwen/models-dev.json",
+  ".local/bin/tellico-staff",
+  ".config/tellico-qwen/frontier/run_staff.py",
+  ".config/tellico-qwen/frontier/staff/server.py",
+  ".config/tellico-qwen/frontier/staff/__pycache__/server.cpython-314.pyc",
+  ".config/tellico-qwen/plugins/frontier-staff/index.js",
+  ".config/tellico-qwen/plugins/tui-v2/staff/tui.js",
+  ".local/state/tellico-qwen/staff/events.jsonl",
+  ".local/state/tellico-qwen/staff/live.json",
+];
+const FRONTIER_LEGACY_DIRS = [
+  ".config/tellico-qwen/savings", ".config/tellico-qwen/plugins/frontier-guard",
+  ".config/tellico-qwen/frontier", ".config/tellico-qwen/plugins/frontier-staff",
+  ".config/tellico-qwen/plugins/tui-v2/staff", ".local/state/tellico-qwen/staff",
+];
+
+function seedFrontierLegacy(home) {
+  for (const path of [...FRONTIER_LEGACY, ".config/tellico-qwen/staff/libraries/notes.md"]) {
+    mkdirSync(join(home, path, ".."), { recursive: true });
+    writeFileSync(join(home, path), "old\n");
   }
+}
+
+test("a reinstall removes the frontier lead's, tellico-savings' and the staff's files", t => {
+  const f = t3codeHome(t);
+  seedFrontierLegacy(f.home);
   f.install();
-  for (const path of legacy) assert.equal(existsSync(join(f.home, path)), false, path);
-  assert.equal(existsSync(join(f.home, ".config/tellico-qwen/savings")), false);
-  assert.equal(existsSync(join(f.home, ".config/tellico-qwen/plugins/frontier-guard")), false);
+  for (const path of [...FRONTIER_LEGACY, ...FRONTIER_LEGACY_DIRS]) assert.equal(existsSync(join(f.home, path)), false, path);
+  // The staff's libraries are the user's.
+  assert.equal(readFileSync(join(f.home, ".config/tellico-qwen/staff/libraries/notes.md"), "utf8"), "old\n");
+  // The TUI panel that is still shipped stays.
+  assert.ok(existsSync(join(f.home, ".config/tellico-qwen/plugins/tui-v2/subagents/tui.js")));
+});
+
+test("uninstall removes the frontier lead's leftovers too, without a reinstall first", t => {
+  const f = t3codeHome(t);
+  f.install();
+  seedFrontierLegacy(f.home);
+  const { stdout } = f.uninstall();
+  for (const path of [...FRONTIER_LEGACY, ...FRONTIER_LEGACY_DIRS]) assert.equal(existsSync(join(f.home, path)), false, path);
+  assert.equal(existsSync(join(f.home, ".config/tellico-qwen/plugins")), false);
+  assert.equal(existsSync(join(f.home, ".local/state/tellico-qwen")), false);
+  assert.equal(existsSync(join(f.home, ".cache/tellico-qwen")), false);
+  assert.equal(readFileSync(join(f.home, ".config/tellico-qwen/staff/libraries/notes.md"), "utf8"), "old\n");
+  assert.match(stdout, /Kept .*tellico-qwen\/staff/);
 });
 
 test("--no-t3code removes the instance and is remembered; --t3code restores it", t => {
@@ -190,10 +225,18 @@ test("--no-t3code removes the instance and is remembered; --t3code restores it",
   f.install(["--no-t3code"]);
   assert.equal(f.settings().providerInstances.tellico, undefined);
   assert.equal(f.settings().providerInstances["tellico-frontier"], undefined);
+  assert.equal(f.settings().providerModelPreferences["tellico-frontier"], undefined);
+  // The Tellico instance's picker preferences are the user's, and outlive it.
+  assert.deepEqual(f.settings().providerModelPreferences.tellico, { hiddenModels: ["a"] });
   f.install();
   assert.equal(f.settings().providerInstances.tellico, undefined);
   f.install(["--t3code"]);
   assert.equal(f.settings().providerInstances.tellico.config.binaryPath, f.binary);
+  assert.deepEqual(f.settings().providerModelPreferences.tellico, { hiddenModels: ["a"] });
+  // uninstall.sh takes the instance and leaves its preferences too.
+  f.uninstall();
+  assert.equal(f.settings().providerInstances.tellico, undefined);
+  assert.deepEqual(f.settings().providerModelPreferences.tellico, { hiddenModels: ["a"] });
 });
 
 test("t3code is left alone until it has been opened, and settings.json is created when missing", t => {

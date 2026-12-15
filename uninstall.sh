@@ -50,6 +50,7 @@ rm -f \
   "$bin_dir/claude-tellico" \
   "$bin_dir/codex-tellico" \
   "$bin_dir/tellico-savings" \
+  "$bin_dir/tellico-staff" \
   "$bin_dir/hermes-tellico" \
   "$bin_dir/tellico-qwen-tunnel" \
   "$bin_dir/tellico-look" \
@@ -64,6 +65,7 @@ rm -f \
   "$config_dir/prompts/frontier-mcp.md" \
   "$config_dir/mcp/tellico_workers_mcp.py" \
   "$config_dir/savings/tellico_savings.py" \
+  "$config_dir/frontier/run_staff.py" \
   "$config_dir/lib/checks.sh" \
   "$config_dir/tui.json" \
   "$config_dir/plugins/secret-guard.js" \
@@ -113,6 +115,17 @@ rm -f \
   "$config_dir/magic-context.jsonc"
 
 rm -rf "$relay_lib/web"
+# The retired frontier lead's state (2026-12-15): the savings ledger, its
+# models.dev price cache, and the frontier staff, which was vendored whole and
+# kept only its own telemetry under the state directory. The staff's
+# libraries under $config_dir/staff are the user's, and stay.
+tellico_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/tellico-qwen"
+tellico_cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/tellico-qwen"
+rm -f "$tellico_state_dir/savings-ledger.json" "$tellico_state_dir/savings-pushed.json" \
+  "$tellico_state_dir/savings.html" "$tellico_cache_dir/models-dev.json"
+rm -rf "$config_dir/frontier/staff" "$config_dir/frontier/__pycache__" \
+  "$config_dir/plugins/frontier-staff" "$config_dir/plugins/tui-v2/staff" "$tellico_state_dir/staff"
+rmdir "$config_dir/frontier" "$tellico_state_dir" "$tellico_cache_dir" 2>/dev/null || true
 rmdir "$relay_lib" "$config_dir/plugins/remote-control" "$config_dir/plugins/loop-guard" "$config_dir/plugins/disk-guard" "$config_dir/plugins/frontier-guard" 2>/dev/null || true
 
 # install.sh pointed Magic Context's user-level config path at the copy above
@@ -205,6 +218,12 @@ if [ -s "$relay_dir/tokens" ]; then
   echo
   echo "Kept $relay_dir/tokens: phones signed in to the relay. They stop working"
   echo 'once the relay is gone; delete it yourself to sign them out sooner.'
+fi
+
+if [ -d "$config_dir/staff" ]; then
+  echo
+  echo "Kept $config_dir/staff: the retired frontier staff's libraries, which"
+  echo 'may hold notes of your own. Delete it yourself if you no longer need them.'
 fi
 
 if [ -s "$remote_dir/password" ]; then

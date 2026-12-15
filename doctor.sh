@@ -250,7 +250,9 @@ if [ -r "$config_dir/opencode.json" ]; then
     if [ -n "$(tellico_opencode_standalone_flag)" ]; then
       tellico_status_line config OK 'both providers present, --standalone'
     else
-      tellico_status_line config OK 'both providers present, shared service'
+      # Only TELLICO_OPENCODE_STANDALONE=0, or a future OpenCode without the
+      # flag, gets here: the shared service ignores OPENCODE_CONFIG.
+      tellico_status_line config WARN 'both providers present, but no --standalone: the shared service ignores this config'
     fi
   else
     tellico_status_line config FAIL 'providers missing from opencode.json'

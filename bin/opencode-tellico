@@ -523,8 +523,21 @@ if [ "$isolate" = 1 ]; then
   if mkdir -p "$opencode_home/skills" 2>/dev/null &&
     { [ -e "$opencode_home/AGENTS.md" ] || : >"$opencode_home/AGENTS.md"; } 2>/dev/null; then
     for tellico_ui in cli.json tui-preferences.jsonc themes; do
-      if [ -e "$user_opencode/$tellico_ui" ] &&
-        [ ! -e "$opencode_home/$tellico_ui" ] && [ ! -L "$opencode_home/$tellico_ui" ]; then
+      [ -e "$user_opencode/$tellico_ui" ] || continue
+      # OpenCode 2.5 saves a TUI setting by writing cli.json.tmp and renaming
+      # it over cli.json, which replaces the link with a regular file. Left
+      # alone, that copy would freeze: the user's later edits would never
+      # reach Tellico. So a regular file where a settings file belongs is put
+      # back to the link; a setting changed inside a Tellico session lasts
+      # until the next launch. A directory (themes) is never touched.
+      case $tellico_ui in
+        *.json|*.jsonc)
+          if [ -f "$opencode_home/$tellico_ui" ] && [ ! -L "$opencode_home/$tellico_ui" ]; then
+            rm -f "$opencode_home/$tellico_ui" 2>/dev/null || true
+          fi
+          ;;
+      esac
+      if [ ! -e "$opencode_home/$tellico_ui" ] && [ ! -L "$opencode_home/$tellico_ui" ]; then
         ln -s "$user_opencode/$tellico_ui" "$opencode_home/$tellico_ui" 2>/dev/null || true
       fi
     done
@@ -704,7 +717,20 @@ case ${TELLICO_T3CODE:-0} in
     ;;
 esac
 
-runtime_config="{\"model\":\"${model}\",\"small_model\":\"${quiet_model}\",\"default_agent\":\"${lead_agent}\",\"agent\":{\"compaction\":{\"model\":\"${quiet_model}\"},\"summary\":{\"model\":\"${quiet_model}\"},\"title\":{\"model\":\"${quiet_model}\"}${think_overrides}${t3code_build}}${websearch_config}${magic_context_config_json}${provider_config}}"
+# The tellico-vscode extension manages MCP servers, and writes its "All
+# projects" scope to ~/.config/opencode, which it describes as reaching every
+# session on the device, Tellico's included. Isolation hides that directory,
+# so for a server the extension starts (it sets OPENCODE_CALLER=vscode) the
+# servers there are carried across -- that one key and nothing else from the
+# user's config. The TUI, run, t3code and the relay stay fully isolated; a
+# server meant for every Tellico session belongs in opencode-home/opencode.json,
+# which OpenCode reads as the global config under isolation.
+user_mcp_config=
+if [ "$isolate" = 1 ] && [ -n "${OPENCODE_CONFIG_DIR:-}" ] && [ "${OPENCODE_CALLER:-}" = vscode ]; then
+  user_mcp_config=$(tellico_user_mcp_config)
+fi
+
+runtime_config="{\"model\":\"${model}\",\"small_model\":\"${quiet_model}\",\"default_agent\":\"${lead_agent}\",\"agent\":{\"compaction\":{\"model\":\"${quiet_model}\"},\"summary\":{\"model\":\"${quiet_model}\"},\"title\":{\"model\":\"${quiet_model}\"}${think_overrides}${t3code_build}}${websearch_config}${magic_context_config_json}${provider_config}${user_mcp_config}}"
 
 # Agents run shell commands with no terminal to answer a prompt, so anything
 # that would page, open an editor, draw a progress bar or ask a question

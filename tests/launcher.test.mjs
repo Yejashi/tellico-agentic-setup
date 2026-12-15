@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -650,6 +650,70 @@ test("the user's TUI settings are linked in, and nothing that reaches the model"
   assert.equal(f.run(["0"]).status, 0);
   assert.equal(readFileSync(join(home, "themes"), "utf8"), "mine\n");
   assert.equal(readFileSync(join(home, "AGENTS.md"), "utf8"), "kept\n");
+});
+
+// OpenCode 2.5 saves a TUI setting by renaming cli.json.tmp over cli.json,
+// which replaces the link with a regular file; the next launch restores it,
+// so the user's own settings stay the ones a Tellico session reads.
+test("a settings file OpenCode rewrote in place of its link is linked again", t => {
+  const f = fixture(t);
+  const user = join(f.configHome, "opencode");
+  mkdirSync(user, { recursive: true });
+  writeFileSync(join(user, "cli.json"), '{"theme":"user"}\n');
+  writeFileSync(join(user, "tui-preferences.jsonc"), "{}\n");
+  const home = join(f.installed, "opencode-home");
+  assert.equal(f.run(["0"]).status, 0);
+  for (const name of ["cli.json", "tui-preferences.jsonc"]) {
+    rmSync(join(home, name));
+    writeFileSync(join(home, name), '{"theme":"frozen"}\n');
+  }
+  assert.equal(f.run(["0"]).status, 0);
+  for (const name of ["cli.json", "tui-preferences.jsonc"]) {
+    assert.equal(readlinkSync(join(home, name)), join(user, name), name);
+  }
+  assert.equal(readFileSync(join(home, "cli.json"), "utf8"), '{"theme":"user"}\n');
+  // With no file of the user's to link to, a file of Tellico's own is kept.
+  rmSync(join(user, "tui-preferences.jsonc"));
+  rmSync(join(home, "tui-preferences.jsonc"));
+  writeFileSync(join(home, "tui-preferences.jsonc"), "{}\n");
+  assert.equal(f.run(["0"]).status, 0);
+  assert.ok(!lstatSync(join(home, "tui-preferences.jsonc")).isSymbolicLink());
+});
+
+// The tellico-vscode extension writes "All projects" MCP servers to
+// ~/.config/opencode and says they reach every session, Tellico's included.
+// The server it starts (OPENCODE_CALLER=vscode) carries exactly that key across.
+test("a server VS Code starts keeps the user's global MCP servers, and nothing else of theirs", t => {
+  const f = fixture(t);
+  const user = join(f.configHome, "opencode");
+  mkdirSync(user, { recursive: true });
+  writeFileSync(join(user, "opencode.json"), JSON.stringify({
+    mcp: { docs: { type: "remote", url: "https://example.invalid/mcp" } },
+    agent: { mine: { prompt: "personal" } }, instructions: ["personal.md"],
+  }));
+  writeFileSync(join(user, "opencode.jsonc"), `{
+  // JSONC, as the extension may find it
+  "mcp": { "local": { "type": "local", "command": ["x"], }, },
+}`);
+  const vscode = f.run(["serve", "--port", "4123"], { OPENCODE_CALLER: "vscode" }).captured;
+  assert.equal(vscode.configDir, join(f.installed, "opencode-home"));
+  assert.deepEqual(vscode.config.mcp, {
+    docs: { type: "remote", url: "https://example.invalid/mcp" },
+    local: { type: "local", command: ["x"] },
+  });
+  assert.equal(vscode.config.agent.mine, undefined);
+  assert.equal(vscode.config.instructions, undefined);
+  // Everything else stays isolated: the TUI, a plain serve, and VS Code with
+  // isolation off (which reads the user's directory itself).
+  assert.equal(f.run(["0"]).captured.config.mcp, undefined);
+  assert.equal(f.run(["serve"]).captured.config.mcp, undefined);
+  assert.equal(f.run(["serve"], { OPENCODE_CALLER: "vscode", TELLICO_ISOLATE: "0" }).captured.config.mcp, undefined);
+  // An unreadable file adds nothing and does not stop the launch.
+  writeFileSync(join(user, "opencode.json"), "{ not json");
+  rmSync(join(user, "opencode.jsonc"));
+  const broken = f.run(["serve"], { OPENCODE_CALLER: "vscode" });
+  assert.equal(broken.status, 0);
+  assert.equal(broken.captured.config.mcp, undefined);
 });
 
 test("TELLICO_ISOLATE=0 leaves OpenCode on the user's own config", t => {

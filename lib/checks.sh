@@ -583,13 +583,6 @@ tellico_bin_on_path() {
   esac
 }
 
-# OpenCode v2 runs plain invocations through a shared background service that
-# was started without this client's OPENCODE_CONFIG, so the variable is
-# ignored and the node providers come back as "Model unavailable".
-# --standalone gives the session its own server, which does read the config.
-# OpenCode versions without that background service have no such flag, so
-# probe for it rather than assuming either shape.
-# TELLICO_OPENCODE_STANDALONE=0 or 1 overrides the probe.
 # OpenCode's major version, or nothing when it cannot be read. 1.x prints a
 # bare "1.18.30"; 2.x prints "opencode v2.5.0". This setup is OpenCode 2 only,
 # and the launcher and remote installer use this to refuse OpenCode 1.
@@ -685,6 +678,60 @@ print(json.dumps({"plugins": plugins}))
 TELLICO_PY
 }
 
+# The MCP servers in the user's global OpenCode config (opencode.json, then
+# opencode.jsonc, under ~/.config/opencode), as a ',"mcp":{...}' fragment for
+# the launcher's runtime config; nothing when there are none or the files
+# cannot be read. Isolation hides that directory from Tellico sessions, but the
+# tellico-vscode extension writes an "All projects" MCP server there and tells
+# the user it reaches every session, Tellico's included, so the launcher
+# carries this one key across for the servers that extension starts.
+tellico_user_mcp_config() {
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "${XDG_CONFIG_HOME:-$HOME/.config}/opencode" <<'TELLICO_PY' 2>/dev/null || true
+import json, os, re, sys
+def jsonc(text):
+    # The same JSONC reading as tellico_cli_plugin_overlay: comments outside
+    # strings and trailing commas go, anything stranger fails the parse.
+    out, i, n, in_str = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1]); i += 2; continue
+            if c == '"': in_str = False
+            i += 1; continue
+        if c == '"': in_str = True; out.append(c); i += 1; continue
+        if text.startswith("//", i):
+            j = text.find("\n", i); i = n if j < 0 else j; continue
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2); i = n if j < 0 else j + 2; continue
+        out.append(c); i += 1
+    return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)) or "{}")
+servers = {}
+for name in ("opencode.json", "opencode.jsonc"):
+    path = os.path.join(sys.argv[1], name)
+    if not os.path.isfile(path):
+        continue
+    try:
+        config = jsonc(open(path, encoding="utf-8").read())
+    except (OSError, ValueError):
+        continue
+    mcp = config.get("mcp") if isinstance(config, dict) else None
+    if isinstance(mcp, dict):
+        servers.update({k: v for k, v in mcp.items() if isinstance(v, dict)})
+if servers:
+    print(',"mcp":' + json.dumps(servers, separators=(",", ":")))
+TELLICO_PY
+}
+
+# OpenCode 2 runs plain invocations through a shared background service that
+# was started without this client's OPENCODE_CONFIG, so the variable is
+# ignored and the node providers come back as "Model unavailable".
+# --standalone gives the session its own server, which does read the config.
+# Every supported OpenCode has the flag (2.5.0 does); the probe only keeps a
+# future release that drops it from failing on an unknown option.
+# TELLICO_OPENCODE_STANDALONE=0 or 1 overrides the probe.
 tellico_opencode_standalone_flag() {
   case ${TELLICO_OPENCODE_STANDALONE:-auto} in
     1|true|yes|on)
@@ -1299,8 +1346,11 @@ if action == "remove":
     if current is None or (current.get("config") or {}).get("binaryPath") != binary:
         sys.exit(0)
     del instances[name]
+    # The retired tellico-frontier instance takes its picker preferences with
+    # it. The "tellico" instance keeps them: they are the user's hand-tuned
+    # hiddenModels and modelOrder, and --t3code brings the instance back.
     preferences = settings.get("providerModelPreferences")
-    if isinstance(preferences, dict):
+    if name != "tellico" and isinstance(preferences, dict):
         preferences.pop(name, None)
 else:
     instance = dict(current or {})

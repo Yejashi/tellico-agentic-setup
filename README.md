@@ -429,7 +429,15 @@ setup's skills, and links to your TUI settings -- `cli.json` (keybinds, TUI
 plugins), `tui-preferences.jsonc` and `themes` -- which change only what you
 see. A project's own `opencode.json`, `AGENTS.md`, `CLAUDE.md` and
 `.opencode/skills` still apply; its `.claude/skills` do not. Your sign-ins
-are unaffected.
+are unaffected. A TUI setting you change inside a Tellico session (a theme, a
+keybind) lasts until the next launch, which links your own `cli.json` back
+in; change it in plain `opencode` to keep it.
+
+MCP servers: put one every Tellico session should have in
+`~/.config/tellico-qwen/opencode-home/opencode.json`, under `mcp`. The
+VS Code extension's "All projects" MCP servers, which it writes to
+`~/.config/opencode`, are carried into the servers the extension starts, and
+only those; nothing else from that file is.
 
 ```sh
 TELLICO_ISOLATE=0 opencode-tellico   # one session with your own config loaded

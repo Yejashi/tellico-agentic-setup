@@ -479,19 +479,29 @@ install -m 600 "$script_dir/prompts/worker.md" "$config_dir/prompts/worker.md"
 install -m 600 "$script_dir/prompts/build.md" "$config_dir/prompts/build.md"
 # The frontier lead -- a hosted model leading the Qwen workers -- is gone:
 # first claude-tellico and codex-tellico (an MCP bridge, removed 2026-11-14),
-# then frontier-tellico in OpenCode with its guard, its prompt and
-# tellico-savings (removed 2026-12-15). Clean up an install made while any of
-# them existed, including the savings ledger and its models.dev price cache.
+# then frontier-tellico in OpenCode with its guard, its prompt,
+# tellico-savings and the frontier staff (an MCP server, its plugin, its
+# sidebar panel and tellico-staff; removed 2026-12-15). Clean up an install
+# made while any of them existed, including the savings ledger, its
+# models.dev price cache and the staff's telemetry. The staff's libraries
+# under $config_dir/staff are the user's and stay.
+tellico_state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/tellico-qwen"
 rm -f "$bin_dir/claude-tellico" "$bin_dir/codex-tellico" \
   "$config_dir/mcp/tellico_workers_mcp.py" "$config_dir/prompts/frontier-mcp.md" \
   "$config_dir/prompts/frontier.md" "$bin_dir/tellico-savings" \
   "$config_dir/savings/tellico_savings.py" \
   "$plugin_dir/frontier-guard/index.js" "$plugin_dir/frontier-guard/package.json" \
-  "${XDG_STATE_HOME:-$HOME/.local/state}/tellico-qwen/savings-ledger.json" \
-  "${XDG_STATE_HOME:-$HOME/.local/state}/tellico-qwen/savings-pushed.json" \
-  "${XDG_STATE_HOME:-$HOME/.local/state}/tellico-qwen/savings.html" \
+  "$bin_dir/tellico-staff" "$config_dir/frontier/run_staff.py" \
+  "$tellico_state_dir/savings-ledger.json" \
+  "$tellico_state_dir/savings-pushed.json" \
+  "$tellico_state_dir/savings.html" \
   "${XDG_CACHE_HOME:-$HOME/.cache}/tellico-qwen/models-dev.json"
-rmdir "$config_dir/mcp" "$config_dir/savings" "$plugin_dir/frontier-guard" 2>/dev/null || true
+# The staff was vendored whole, and its state directory held only its own
+# telemetry, prefetch queue and spilled outputs, so those go whole too.
+rm -rf "$config_dir/frontier/staff" "$config_dir/frontier/__pycache__" \
+  "$plugin_dir/frontier-staff" "$plugin_dir/tui-v2/staff" "$tellico_state_dir/staff"
+rmdir "$config_dir/mcp" "$config_dir/savings" "$config_dir/frontier" \
+  "$plugin_dir/frontier-guard" 2>/dev/null || true
 # OpenCode loads these itself, with its own bundled runtime: no npm install
 # and no build step. They enforce what the prompts can only ask for. Each is a
 # directory with a package.json because OpenCode 2 refuses a bare plugin file.
