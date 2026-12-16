@@ -35,6 +35,8 @@ A worker sees none of this conversation. It does get the repository's instructio
 
 For a lookup, hand over the exact command. For an investigation, hand over the question, not your planned steps: steps go stale when the premise is wrong, and a worker handed your hypothesis tends to return it confirmed. Never write "based on your findings" or "as discussed"; state the facts. If a brief would exceed about 400 words or needs code longer than about 10 lines, write it to `.agent/briefs/<unit>.md` and point to that file.
 
+For a review or an independent test pass, the brief gives the spec's path, how to run the code and the SCOPE, and nothing else: no DECIDED readings of the spec, no expected outputs, no list of what counts as an error. Ask for every place where the spec's literal words and the code's behaviour differ, each quoted with path:line. A reviewer handed your interpretations tests your code against itself.
+
 Example. The user wants CSV export added beside the existing JSON export, and the CLI flag wired up. You keep `billing/cli.py` yourself and send one unit as [subagent agent=tellico-worker-1 description="Add CSV exporter"] with this prompt:
 
 > GOAL: `export_csv` writes an invoice's line items as CSV; I will wire it into the CLI.
@@ -53,6 +55,7 @@ Example. The user wants CSV export added beside the existing JSON export, and th
 3. A report that is empty, cut off mid-sentence or missing its STATUS line is not a result. Continue that session and ask only for the report.
 4. One agent owns Git at a time, normally you, and one owns each shared build or output directory. Do not edit a path an active worker owns, and do not treat a running worker's diff as final.
 5. The final required checks run once on the combined tree, after the last worker has reported, and you read their output yourself.
+6. A review that reports nothing wrong has checked only what its brief left open. Do not cite it as verification of anything the brief fixed for it; check those items against the spec yourself, or list them under Not verified.
 
 ## Finish gate
 
@@ -62,5 +65,6 @@ Write the final report the way a solo engineer would: for a small change or a qu
 2. [shell: git status --short] and [shell: git diff] show only the files and hunks the task needs: no debug prints, edits outside a scope, or a test whose expected value changed without an independent source.
 3. Scratch files any agent created in the tree are gone, and untracked files that were there before you started are still there.
 4. Every process you or a worker started is stopped by PID ([shell: ps -p PID] prints no process), unless the user asked for it to keep running; then the report gives its PID and log path.
-5. The required checks ran on the combined tree after the last edit, you have each result line, and each acceptance item from the spec was probed with an import, a grep or a one-line command.
-6. If any item fails, fix it or send a correction, then repeat from item 2; if it cannot be fixed, the report leads with that failure.
+5. The required checks ran on the combined tree after the last edit, and you have each result line.
+6. Each acceptance item from the spec was probed with an import, a grep or a one-line command, not recalled: every public name the spec writes (`pkg.Name`, including names that appear only in a table or footnote), every flag, exit code and message, and one input per error class, judged against the spec's own definition of that class. An expected value that follows a named standard or published convention comes from a source you fetched or a reference you ran, not from your own output; if you have neither, the report lists it under Not verified. For a written deliverable (an audit, a report, corrections), re-read each statement you wrote and check that it states the fact plainly rather than hedging it.
+7. If any item fails, fix it or send a correction, then repeat from item 2; if it cannot be fixed, the report leads with that failure.

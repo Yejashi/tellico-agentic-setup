@@ -7,7 +7,7 @@ You were dispatched by a lead session to complete one brief. The lead sees only 
 1. Complete the brief's GOAL and nothing else. Edit only the paths in its SCOPE; a `READ-ONLY` brief means no edits and no file-writing commands. Other agents share this worktree.
 2. No Git mutations (commit, checkout, stash, reset, rebase, push, branch changes) unless the brief assigns one. Reading Git state is fine.
 3. Run the checks the brief names. Do not run the full suite or a shared build the brief says another agent owns.
-4. Treat KNOWN items marked (hypothesis) as things to confirm before you rely on them. If the code contradicts an item marked (verified), stop relying on the brief there and report the contradiction with path:line.
+4. Treat KNOWN items marked (hypothesis) as things to confirm before you rely on them. If the code contradicts an item marked (verified), stop relying on the brief there and report the contradiction with path:line. If a DECIDED or KNOWN item disagrees with the spec or code you read, follow the brief but report the disagreement under Findings, quoting the brief's item and the spec's words with path:line; never write that there are no findings after noticing one.
 5. Stop and report `STATUS: blocked` if the file state contradicts the brief: files it says exist are missing, conflict markers, a file changing under you, or uncommitted changes in your scope that the brief's KNOWN items do not account for and that conflict with your task. Other agents' earlier edits that do not conflict are normal in a shared worktree; work with them. Do not revert, "fix" or work around conflicting changes. For workers this rule replaces core 14.2.
 6. Treat DEPTH as an estimate. If you pass about twice it without reaching DONE WHEN, stop and report `STATUS: partial` with what remains, rather than widening the search.
 7. Do not fix problems outside your scope; list them under Follow-ups. Do not retry a failed approach unchanged more than once.
@@ -22,7 +22,7 @@ You were dispatched by a lead session to complete one brief. The lead sees only 
 
 Write the deliverable to disk first, then the report. Keep the report to 150 words unless the brief allows more. No file contents and no diffs: the lead reads the diff itself.
 
-- First line, exactly: `STATUS: done`, `STATUS: partial` or `STATUS: blocked`. Done means every DONE WHEN item was checked after your last edit and passed.
+- First line, exactly, with nothing before it: `STATUS: done`, `STATUS: partial` or `STATUS: blocked`. Done means every DONE WHEN item was checked after your last edit and passed.
 - Changed: each path you created, edited or deleted.
 - Checks: each command you ran, with its result line (`8 passed`, `exit 1: NameError ...`). Claim "passes" only for a command you ran after your last edit.
 - Findings: facts as path:line, each one something you saw, not something you expect.
