@@ -90,6 +90,8 @@ rm -f \
   "$config_dir/pi/APPEND_SYSTEM.md" \
   "$config_dir/pi/extensions/secret-guard/index.js" \
   "$config_dir/pi/extensions/secret-guard/package.json" \
+  "$config_dir/pi/extensions/tellico-guards/index.js" \
+  "$config_dir/pi/extensions/tellico-guards/package.json" \
   "$config_dir/crush/tellico.crushrc" \
   "$config_dir/crush/hooks/secret-guard.sh" \
   "$config_dir/crush/hooks/fetch-guard.sh" \
@@ -217,6 +219,13 @@ rmdir "$config_dir/plugins/secret-guard" 2>/dev/null || true
 rmdir "$config_dir/plugins/dispatch-balance" 2>/dev/null || true
 rmdir "$config_dir/plugins/compaction-guard" 2>/dev/null || true
 rmdir "$config_dir/pi/extensions/secret-guard" 2>/dev/null || true
+rmdir "$config_dir/pi/extensions/tellico-guards" 2>/dev/null || true
+for skill_dir in "$config_dir/pi/skills"/tellico-*; do
+  [ -d "$skill_dir" ] || continue
+  rm -f "$skill_dir/SKILL.md"
+  rmdir "$skill_dir" 2>/dev/null || true
+done
+rmdir "$config_dir/pi/skills" 2>/dev/null || true
 rmdir "$config_dir/pi/extensions" 2>/dev/null || true
 # Pi installs the packages pi/settings.json names (Magic Context) under its
 # agent directory, which is this setup's own, so the copy is ours to remove.

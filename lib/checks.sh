@@ -1073,6 +1073,8 @@ pi/settings.json
 pi/APPEND_SYSTEM.md
 pi/extensions/secret-guard/index.js
 pi/extensions/secret-guard/package.json
+pi/extensions/tellico-guards/index.js
+pi/extensions/tellico-guards/package.json
 crush/hooks/secret-guard.sh
 crush/hooks/fetch-guard.sh
 plugins/tui-v2/subagents/tui.js
@@ -1156,16 +1158,19 @@ EOF
     [ -f "$tellico_drift_skill" ] || continue
     tellico_drift_name=${tellico_drift_skill%/SKILL.md}
     tellico_drift_name=skills/${tellico_drift_name##*/}
-    tellico_drift_live="$tellico_drift_config/opencode-home/$tellico_drift_name/SKILL.md"
-    if [ ! -r "$tellico_drift_live" ]; then
-      tellico_drift_absent="$tellico_drift_absent $tellico_drift_name"
-    elif ! cmp -s "$tellico_drift_skill" "$tellico_drift_live"; then
-      tellico_drifted="$tellico_drifted $tellico_drift_name"
-    fi
+    for tellico_drift_where in opencode-home pi; do
+      tellico_drift_live="$tellico_drift_config/$tellico_drift_where/$tellico_drift_name/SKILL.md"
+      if [ ! -r "$tellico_drift_live" ]; then
+        tellico_drift_absent="$tellico_drift_absent $tellico_drift_where/$tellico_drift_name"
+      elif ! cmp -s "$tellico_drift_skill" "$tellico_drift_live"; then
+        tellico_drifted="$tellico_drifted $tellico_drift_where/$tellico_drift_name"
+      fi
+    done
   done
   # And the other way round: a tellico-* skill this checkout no longer ships
   # is still offered to every isolated session until install.sh prunes it.
-  for tellico_drift_skill in "$tellico_drift_config"/opencode-home/skills/tellico-*; do
+  for tellico_drift_skill in "$tellico_drift_config"/opencode-home/skills/tellico-* \
+    "$tellico_drift_config"/pi/skills/tellico-*; do
     [ -d "$tellico_drift_skill" ] || continue
     tellico_drift_name=skills/${tellico_drift_skill##*/}
     if [ ! -f "$tellico_drift_repo/$tellico_drift_name/SKILL.md" ]; then

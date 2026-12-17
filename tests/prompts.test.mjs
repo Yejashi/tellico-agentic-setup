@@ -15,7 +15,7 @@ function files(dir) {
     return entry.isDirectory() ? files(path) : [path];
   });
 }
-const content = [...files(join(root, "prompts")), ...files(join(root, "skills"))];
+const content = [...files(join(root, "prompts")), ...files(join(root, "skills")), join(root, "pi/APPEND_SYSTEM.md")];
 
 // Each of these has a reason to stay out of an always-on prompt or a skill:
 // literal tool-call markup can trip llama.cpp's tool-call grammar (#32853);
@@ -64,6 +64,7 @@ test("all six Tellico agents name the same core prompt, byte for byte", () => {
 const CEILINGS = [
   ["prompts/core.md", 42 * 1024],
   ["prompts/core-extended.md", 60 * 1024],
+  ["pi/APPEND_SYSTEM.md", 40 * 1024],
   ...readdirSync(join(root, "prompts/roles")).map(name => ["prompts/roles/" + name, 10 * 1024]),
   ...readdirSync(join(root, "skills")).map(name => [`skills/${name}/SKILL.md`, 12 * 1024]),
 ];

@@ -797,7 +797,9 @@ What it gets from this setup:
 |---|---|
 | `pi/models.json` | Both nodes as `openai-completions` providers, 172,032 context and 32,768 output, and the `chat_template_kwargs` channel that actually reaches the Qwen template. The API key is named as a command, so the file holds no secret. |
 | `pi/settings.json` | Medium thinking, `grep`/`find`/`ls` added to pi's four default tools, and compaction reserve raised so a summary gets the model's whole output allowance. Prompt-cache warming is off: four slots serve every user, so a warming request is a slot taken from someone's real work. |
-| `pi/APPEND_SYSTEM.md` | Appended to pi's own system prompt: the context economy, `.agent/PLANS.md` as the thing that survives compaction, and the verification and credential rules. |
+| `pi/APPEND_SYSTEM.md` | Appended to pi's own system prompt: the pi version of the shared engineering core (`prompts/core.md`), rewritten for pi's tools. |
+| `skills/` (into `pi/skills/`) | The same 10 tellico-* skills OpenCode gets, listed by pi and loaded on demand. |
+| `pi/extensions/tellico-guards/` | The git guard (blocks destructive commands) and the syntax check after each edit, sharing their logic with the OpenCode plugins. |
 | `pi/extensions/secret-guard/` | Blocks reads of the API key, `client.env` and SSH private keys. Pi has no permission system -- it "does not ask for approval before every tool call" -- so this is the only thing between the model and the credential. |
 
 Thinking works the same way, with pi's own controls: the config defaults to

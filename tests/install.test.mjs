@@ -61,6 +61,9 @@ test("a fresh install contains every plugin the config names", t => {
   for (const name of skills) {
     assert.equal(readFileSync(join(installed, "opencode-home/skills", name, "SKILL.md"), "utf8"),
       readFileSync(join(root, "skills", name, "SKILL.md"), "utf8"), name);
+    // and in pi's agent directory, where pi 1.1 discovers <agent-dir>/skills/
+    assert.equal(readFileSync(join(installed, "pi/skills", name, "SKILL.md"), "utf8"),
+      readFileSync(join(root, "skills", name, "SKILL.md"), "utf8"), "pi " + name);
   }
   for (const file of ["core.md", "core-extended.md", "roles/build.md", "roles/orchestrate.md", "roles/worker.md"]) {
     assert.ok(existsSync(join(installed, "prompts", file)), file);
@@ -88,7 +91,7 @@ test("a fresh install contains every plugin the config names", t => {
   rmSync(join(installed, "prompts/roles/worker.md"));
   const after = driftNow();
   assert.match(after, /^rc=1 /);
-  assert.match(after, new RegExp("stale=.* skills/" + skills[0] + "( |$)"));
+  assert.match(after, new RegExp("stale=.* opencode-home/skills/" + skills[0] + "( |$)"));
   assert.match(after, /stale=.* skills\/tellico-retired \(no longer shipped\)/);
   assert.match(after, /absent=.*prompts\/roles\/worker\.md/);
   const broken = spawnSync("sh", ["-c", '. "$1/lib/checks.sh"; tellico_check_config "$2"', "sh", root,

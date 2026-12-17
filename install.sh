@@ -421,7 +421,7 @@ hermes_dir="$config_dir/hermes"
 
 mkdir -p "$config_dir/prompts/roles" "$config_dir/lib" "$plugin_dir/tui-v2/subagents" \
   "$plugin_dir/secret-guard" "$plugin_dir/dispatch-balance" \
-  "$pi_dir/extensions/secret-guard" \
+  "$pi_dir/extensions/secret-guard" "$pi_dir/extensions/tellico-guards" "$pi_dir/skills" \
   "$crush_dir/hooks" "$hermes_dir/node0" "$hermes_dir/node1" "$bin_dir" \
   "$config_dir/opencode-home/skills"
 chmod 700 "$config_dir"
@@ -491,25 +491,29 @@ for role in build orchestrate worker; do
 done
 rm -f "$config_dir/prompts/orchestrate.md" "$config_dir/prompts/worker.md" \
   "$config_dir/prompts/build.md"
-# This setup's own skills, in the isolated OpenCode config directory, where
-# OpenCode 2.5.0 discovers <OPENCODE_CONFIG_DIR>/skills/<name>/SKILL.md
-# (verified 2026-12-15). They are listed only in isolated sessions:
-# TELLICO_ISOLATE=0 reads the user's own ~/.config/opencode instead, and
-# nothing is installed there. A tellico-* skill this checkout no longer ships
-# is taken out; any other skill in that directory is left alone.
-for skill_dir in "$config_dir/opencode-home/skills"/tellico-*; do
-  [ -d "$skill_dir" ] || continue
-  if [ ! -f "$script_dir/skills/${skill_dir##*/}/SKILL.md" ]; then
-    rm -f "$skill_dir/SKILL.md"
-    rmdir "$skill_dir" 2>/dev/null || true
-  fi
-done
-for skill_file in "$script_dir"/skills/*/SKILL.md; do
-  [ -f "$skill_file" ] || continue
-  skill_name=${skill_file%/SKILL.md}
-  skill_name=${skill_name##*/}
-  mkdir -p "$config_dir/opencode-home/skills/$skill_name"
-  install -m 644 "$skill_file" "$config_dir/opencode-home/skills/$skill_name/SKILL.md"
+# This setup's own skills, in two places: the isolated OpenCode config
+# directory, where OpenCode 2.5.0 discovers <OPENCODE_CONFIG_DIR>/skills/<name>/SKILL.md
+# (verified 2026-12-15), and pi's agent directory, where pi 1.1 discovers
+# <agent-dir>/skills/ (its docs/configuration.md). The OpenCode copies are
+# listed only in isolated sessions: TELLICO_ISOLATE=0 reads the user's own
+# ~/.config/opencode instead, and nothing is installed there. A tellico-*
+# skill this checkout no longer ships is taken out; any other skill in those
+# directories is left alone.
+for skills_root in "$config_dir/opencode-home/skills" "$pi_dir/skills"; do
+  for skill_dir in "$skills_root"/tellico-*; do
+    [ -d "$skill_dir" ] || continue
+    if [ ! -f "$script_dir/skills/${skill_dir##*/}/SKILL.md" ]; then
+      rm -f "$skill_dir/SKILL.md"
+      rmdir "$skill_dir" 2>/dev/null || true
+    fi
+  done
+  for skill_file in "$script_dir"/skills/*/SKILL.md; do
+    [ -f "$skill_file" ] || continue
+    skill_name=${skill_file%/SKILL.md}
+    skill_name=${skill_name##*/}
+    mkdir -p "$skills_root/$skill_name"
+    install -m 644 "$skill_file" "$skills_root/$skill_name/SKILL.md"
+  done
 done
 # The frontier lead -- a hosted model leading the Qwen workers -- is gone:
 # first claude-tellico and codex-tellico (an MCP bridge, removed 2026-11-14),
@@ -593,6 +597,12 @@ install -m 644 "$script_dir/pi/extensions/secret-guard/index.js" \
   "$pi_dir/extensions/secret-guard/index.js"
 install -m 644 "$script_dir/pi/extensions/secret-guard/package.json" \
   "$pi_dir/extensions/secret-guard/package.json"
+# The git guard and edit check for pi. They import their logic from the
+# OpenCode plugins in $plugin_dir, which this script installs above.
+install -m 644 "$script_dir/pi/extensions/tellico-guards/index.js" \
+  "$pi_dir/extensions/tellico-guards/index.js"
+install -m 644 "$script_dir/pi/extensions/tellico-guards/package.json" \
+  "$pi_dir/extensions/tellico-guards/package.json"
 install -m 755 "$script_dir/bin/pi-tellico" "$bin_dir/pi-tellico"
 
 # The Crush harness. Unlike the other two this one has to reach into a file

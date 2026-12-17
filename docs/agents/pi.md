@@ -19,8 +19,16 @@ request; `AGENTS.md` keeps the rules in short.
   try to rebuild the lead/worker split in it.
 - `pi/APPEND_SYSTEM.md`, not `SYSTEM.md`: pi's `SYSTEM.md` *replaces* its own
   system prompt, which would throw away everything it says about its own tools.
-  The addendum carries only what pi cannot know -- the cluster, the context
-  economy, `.agent/PLANS.md`, verification and the credential rule.
+  Since 2026-12-17 the addendum is the pi version of `prompts/core.md`: the
+  same engineering rules, rewritten for pi's tools (`bash` with a timeout in
+  seconds, `edit` with `edits[].oldText`, no web search or background flag,
+  no subagents). Keep the two in step when changing either. The 10 `skills/`
+  are installed into `<config>/pi/skills/` too (pi reads `<agent-dir>/skills/`),
+  and `pi/extensions/tellico-guards/` ports the git guard and edit check by
+  importing their logic from the installed OpenCode plugins
+  (`../../../plugins/...`), so it fails open if those are missing. None of
+  this was evaluated on pi beyond a live smoke test; the gains measured for
+  build-tellico do not automatically carry over.
 - The thinking channel is `compat.thinkingFormat: "chat-template"` plus
   `chatTemplateKwargs`, which puts `enable_thinking` and `reasoning_effort`
   inside `chat_template_kwargs`, the channel this repository already proved
